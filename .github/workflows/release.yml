@@ -1,3 +1,42 @@
+# Copyright 2026 Glassbox Users
+# SPDX-License-Identifier: Apache-2.0
+#
+# release.yml
+#
+# Release pipeline. Role: NOT a PR gate — runs only on version tags
+# (v*.*.*) and on manual workflow_dispatch with an optional version
+# override. Nothing here runs on pull requests.
+#
+# PIPELINE
+# ────────
+#   build-go        Cross-compile the CLI for linux/darwin/windows
+#                   (amd64 + arm64 where applicable).
+#   build-ts        Build and test the TypeScript artifacts.
+#   test-go         `go test -race ./...` on ubuntu-latest.
+#   package         Collect binaries, write version.txt, create
+#                   reproducible archives + checksums.sha256, and run
+#                   scripts/verify-release.sh.
+#   generate-sbom   SPDX 2.3 SBOM merged from Go modules, Cargo.lock, and
+#                   package-lock.json; verified by scripts/verify-sbom.sh.
+#   sbom-diff       Diff the new SBOM against the previous release's —
+#                   supply-chain review artifact.
+#   sbom-vuln-scan  osv-scanner across all three ecosystems; SARIF is
+#                   uploaded to the Security tab; fails on HIGH.
+#   sign-manifest   Hash every artifact into manifest.json and sign with
+#                   Ed25519. Skips signing with a warning when
+#                   MANIFEST_SIGNING_KEY is unset (see the secret note
+#                   below the permissions block).
+#   publish         Create the GitHub Release — tags only
+#                   (`if: startsWith(github.ref, 'refs/tags/')`), so a
+#                   workflow_dispatch run produces artifacts but no release.
+#   determinism / compare-determinism / reproducibility
+#                 Prove canonical JSON output is platform-independent and
+#                 the linux/amd64 build is reproducible. See
+#                 docs/reproducible-builds.md.
+#
+# Verification and provenance details: docs/release-manifest.md,
+# docs/release-provenance.md, docs/reproducible-builds.md.
+
 name: Release
 
 on:

@@ -13,7 +13,7 @@ against checked-in golden files.
 |-------|----------|
 | Canonical fixtures | `internal/trace/golden_fixtures_test.go` |
 | Golden tests | `internal/trace/printer_golden_test.go` |
-| Golden files | `internal/trace/testdata/printer_golden/*.golden` |
+| Golden files | `internal/trace/testdata/printer_golden/` |
 
 **Output modes** (one golden file per fixture × mode):
 
@@ -34,6 +34,9 @@ against checked-in golden files.
 | `comments` | Trace comments and session metadata |
 | `empty` | Zero-step traces and their diagnostic messaging |
 
+Golden files are named `<fixture>_<mode>.golden` (e.g. `calls_json.golden`),
+and each subtest is named `<fixture>/<mode>` (e.g. `calls/json`).
+
 Beyond byte comparison, `TestPrinterGolden_SemanticConsistency` asserts that
 each fixture's semantic tokens (hashes, function names, errors, cost values,
 comments, …) survive into every mode that is supposed to carry them, and
@@ -48,14 +51,26 @@ files, and goldens orphaned by a renamed fixture fail CI until deleted.
 go test ./internal/trace -run TestPrinterGolden
 ```
 
+To iterate on a single fixture/mode while reviewing a diff, narrow the run to
+one subtest (requires Go; no network or credentials needed):
+
+```bash
+go test ./internal/trace -run '^TestPrinterGolden$/calls/json' -v
+```
+
 ## Updating goldens after an intentional formatting change
 
 1. Make your printer/template change.
-2. Regenerate the golden files:
+2. Regenerate the golden files (`-update` is a test flag registered in
+   `printer_golden_test.go`; rewritten files contain the normalized output, so
+   regenerating on Windows produces the same LF bytes as on Linux/macOS):
 
    ```bash
    go test ./internal/trace -run TestPrinterGolden -update
    ```
+
+   A stale golden fails with a message that prints this exact command — copy it
+   from the test output rather than typing it by hand.
 
 3. Inspect `git diff internal/trace/testdata/printer_golden/` — **the golden
    diff is the review artifact**. Every changed line should be a change you

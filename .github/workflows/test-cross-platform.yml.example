@@ -1,3 +1,12 @@
+# Copyright 2026 Glassbox Users
+# SPDX-License-Identifier: Apache-2.0
+#
+# test-cross-platform.yml.example
+#
+# Reference example only — the .example suffix keeps GitHub Actions from
+# running this file. platform-matrix.yml is the active cross-platform
+# gate; see its header for scope and skip policy.
+
 name: Cross-Platform Tests
 
 on:

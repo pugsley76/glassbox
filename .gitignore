@@ -58,3 +58,4 @@ bundle-size-report.json
 size-limit-report*.json
 .glassbox-cache/
 CHANGES_SUMMARY.md
+CHANGES_FOR_ISSUES.md
