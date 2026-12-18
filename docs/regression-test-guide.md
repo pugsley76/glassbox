@@ -56,7 +56,11 @@ Reviewers will reject a bug fix that lacks a regression test.
 | CLI | `test/regression/fixtures/cli/` | Expected output fragments and env files |
 
 Each directory has its own `README.md` with layer-specific naming rules. Read
-it before creating your fixture.
+it before creating your fixture. The `rpc/`, `replay/`, `session/`, `trace/`,
+`audit/`, and `cli/` READMEs also carry a per-fixture inventory — trigger,
+expected result, and required coverage for every checked-in fixture — plus the
+layer's failure-class catalogue; copy the entry that most resembles your bug
+when adding a new one.
 
 ---
 
