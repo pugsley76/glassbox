@@ -410,3 +410,60 @@ PR changes a stable surface
       (b) Regenerate snapshot + add deprecation entry here + add migration note
           + add changelog fragment with breaking=true
 ```
+
+---
+
+## 9. Platform matrix coverage (Linux, macOS, Windows)
+
+`.github/workflows/platform-matrix.yml` (workflow **Platform Matrix**) is where
+OS-specific behaviour is verified on all three GitHub-hosted runner families.
+
+### Runners and checks
+
+| `matrix.os` | Family | Check name |
+|---|---|---|
+| `ubuntu-latest` | Linux | `Platform tests (ubuntu-latest)` |
+| `macos-latest` | macOS | `Platform tests (macos-latest)` |
+| `windows-latest` | Windows | `Platform tests (windows-latest)` |
+
+A fourth job, `platform-gate` ("Platform gate (all platforms passed)"), depends
+on `platform-tests` and fails when that job's result is neither `success` nor
+`skipped`.
+
+### What is covered
+
+- Go packages `./internal/pathutil/...`, `./internal/terminal/...` and
+  `./internal/trace/...` on every OS above.
+- Tests run with `-v -count=1` (no test cache). `gotestsum` writes
+  `junit.xml` and `test-output.json` when available; otherwise `go test` falls
+  back to a plain `test-output.log`.
+- A manual run can widen the scope: the `workflow_dispatch` input
+  `extra_packages` appends extra Go package patterns to the three base
+  packages.
+
+### When it runs
+
+- Push or pull request to `main` or `develop` that touches
+  `internal/pathutil/**`, `internal/terminal/**`,
+  `internal/trace/terminal*.go`, `internal/trace/path_safety*.go` or the
+  workflow file itself.
+- Weekly on Tuesday 04:00 UTC, so dependency updates that break a platform are
+  caught even without a code change in those packages.
+- Manually via `workflow_dispatch`.
+
+### What the matrix does not cover
+
+Packages outside the list above are not built or tested on macOS/Windows by
+this workflow. A test that cannot run on a platform must call `t.Skip()` with a
+reason. The workflow calls out the usual suspects when a platform fails:
+path-separator mismatches, file permission bits, ANSI escapes in JSON output
+and unexpected TTY detection.
+
+### Failure artifacts
+
+When a platform job's tests fail it uploads
+`platform-test-failure-<os>-<run-id>` (JUnit XML, test JSON/log, retained for
+7 days as described in [CI Artifacts Guide](ci-artifacts.md)); the
+"Enforce test result" step then re-fails the job with the artifact name in its
+log.
+
