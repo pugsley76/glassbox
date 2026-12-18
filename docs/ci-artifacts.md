@@ -100,6 +100,53 @@ the artifact locally immediately.
 
 ---
 
+## Retention expectations
+
+GitHub deletes an uploaded artifact automatically after the `retention-days`
+configured on its upload step. The expectation is that an artifact is kept only
+as long as someone is expected to read it:
+
+- **Debug now — 7 days.** Failure-debug artifacts (`failure-unit-*`,
+  `failure-integration-*`, `failure-ts-*`, `failure-regression-*`,
+  `platform-test-failure-*`) and fuzz crash inputs (`fuzz-*-crash-*`) expire
+  after 7 days. That covers the next release cycle; for a longer investigation
+  download the artifact while the failure is fresh.
+- **Compare across runs — 30 days.** Reports that maintainers trend or audit
+  over a month: `compat-report-*`, `compat-report-all-*`, the per-ecosystem
+  `*-license-report-*`, `mutation-report-*`, `bench-results-*`,
+  `validation-*` and the release evidence (`release-*`, `sbom-*`,
+  `sbom-diff-*`, `vuln-scan-*`, `signed-manifest-*`).
+- **Same run only — 1 day (3 for the diff).** Intermediate build outputs that
+  are consumed inside the workflow that produced them: `go-*`, `ts-dist`,
+  `glassbox-bin-*`, `hash-output-*` (1 day) and `reproducibility-diff-*`
+  (3 days). Nothing outside that run should depend on these still existing.
+
+### Where retention is configured
+
+| Workflow | Setting | Value (days) |
+|---|---|---|
+| `ci-test.yml` | `ARTIFACT_RETENTION_DAYS` | 7 |
+| `fuzz.yml` | `ARTIFACT_RETENTION_DAYS` | 7 |
+| `platform-matrix.yml` | `ARTIFACT_RETENTION_DAYS` | 7 |
+| `dep-compat.yml` | `ARTIFACT_RETENTION_DAYS` for reports; literal `retention-days` for `glassbox-bin-*` | 30 / 1 |
+| `license-scan.yml` | literal `retention-days` | 30 |
+| `mutation-test.yml` | literal `retention-days` | 30 |
+| `perf-regression.yml` | literal `retention-days` | 30 |
+| `validation-suite.yml` | literal `retention-days` | 30 |
+| `release.yml` | literal `retention-days` | 30 (evidence), 1 (intermediates), 3 (`reproducibility-diff-*`) |
+
+The failure-debug and mutation artifacts in the table above are only part of the
+picture: fuzz crash inputs, dependency-compatibility reports, license reports,
+benchmark results, validation output and release evidence are uploaded with the
+retention values listed here.
+
+When changing a retention value, change it on the upload step that owns the
+artifact and update this section in the same pull request. Do not raise the
+retention of failure or crash artifacts just to keep them around — download the
+copy you need instead.
+
+---
+
 ## Secret redaction
 
 Every file in a failure-debug artifact staging directory is passed through
