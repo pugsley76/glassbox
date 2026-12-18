@@ -1,0 +1,18 @@
+{
+  "_comment": "Reproduces the getledgerentries empty-key class (tracked in issue #1531): an entry with an empty 'key' string must be rejected with a validation error rather than passed to the XDR decoder with a zero-length input. Registered in the naming-convention cleanup batch.",
+  "_failure_class": "getledgerentries-entry-empty-key",
+  "_issue": "1531",
+  "_test": "TestRegression_RPC_GetLedgerEntries_Entry_EmptyKey",
+  "jsonrpc": "2.0",
+  "result": {
+    "latestLedger": 500,
+    "entries": [
+      {
+        "key": "",
+        "xdr": "AAAA",
+        "lastModifiedLedger": 400
+      }
+    ]
+  },
+  "id": 1
+}

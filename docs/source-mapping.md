@@ -68,21 +68,94 @@ The explain output never contains raw WASM binary data or full source file conte
 | `local_override` | Explicit `--contract-source` path used |
 | `none`           | All stages exhausted; `--skip-source-mapping` or `--contract-source` needed |
 
+## Example: mapped vs. unmapped trace
+
+The pair below shows what a successful mapping looks like compared with a
+failed one. Both examples assume:
+
+- Linux or macOS shell with `glassbox` on `PATH`
+- A local WASM binary at `./contract.wasm`, built with debug symbols
+  (`debug = true` in `[profile.release]`)
+- No network access required — `sourcemap explain --wasm ... --addr ...`
+  resolves DWARF locally and never contacts stellar.expert or GitHub
+
+### Success: full DWARF line-table hit
+
+```bash
+glassbox sourcemap explain --wasm ./contract.wasm --addr 0x1234
+```
+
+Expected output (abridged; field names match `internal/sourcemap/explain.go`):
+
+```
+stage:      full_dwarf
+accepted:   true
+reason:     exact DWARF line-table hit
+location:   src/lib.rs:42
+quality:    full
+confidence: 100
+```
+
+`accepted: true` on `full_dwarf` with `quality: full` and `confidence: 100`
+means the instruction address resolved to an exact source line. No fallback
+stages were consulted.
+
+### Failure: all stages exhausted
+
+The same command against a stripped binary (no `.debug_info`, no
+`.debug_line`, no name section) produces:
+
+```bash
+glassbox sourcemap explain --wasm ./contract.stripped.wasm --addr 0x1234
+```
+
+Expected output:
+
+```
+stage:      none
+accepted:   false
+reason:     all stages exhausted without a resolution
+location:   (unavailable)
+quality:    unknown
+confidence: 0
+```
+
+`stage: none` with `accepted: false` and `confidence: 0` means no source
+location could be produced. Rebuild with `debug = true` (see
+[Compiling with debug symbols](#compiling-with-debug-symbols)) or supply
+[`--contract-source`](#--contract-source-override) /
+[`--source-alias`](#--source-alias-alias-mapping) to resolve the file.
+
+For intermediate outcomes — `partial_dwarf` (`quality: partial`,
+`confidence: 48`), `symbol_heuristic` (`quality: heuristic`,
+`confidence: 28`), and `cargo_manifest` (`quality: heuristic`,
+`confidence: 22`) — see the confidence and stage tables above. For
+symptom-based help, see
+[source-mapping-troubleshooting.md](source-mapping-troubleshooting.md).
+
 ## Automatic Discovery
+=======
 
 When a contract fails, Glassbox attempts to resolve the source location through
-the following pipeline:
+the following pipeline (`explain.go`, `StageBuildManifest` → `StageNone`):
 
-1. **Local cache** — previously resolved source is returned immediately.
-2. **Registry** — queries [stellar.expert](https://stellar.expert) for a
+1. **Build manifest** — a `glassbox-build-manifest.json` file (provided via
+   `--build-manifest`, `GLASSBOX_BUILD_MANIFEST`, `build_manifest_path` in
+   `.glassbox.toml`, or auto-discovered in conventional locations) supplies the
+   source root directly. This is the highest-priority stage and skips all
+   subsequent stages when it succeeds.
+2. **Local cache** — a previously resolved source root is returned immediately
+   without any network call.
+3. **Registry** — queries [stellar.expert](https://stellar.expert) for a
    verified source link.
-3. **GitHub fallback** — downloads source from the linked repository when a
+4. **GitHub fallback** — downloads source from the linked repository when a
    `GitHubRetriever` is configured.
-4. **`--contract-source` override** — uses the explicitly provided local path
-   (see below).
-5. **Interactive prompt** — asks the user for a WASM path when all automatic
-   methods fail. In non-interactive environments (CI pipelines) this stage is
-   skipped and an explicit error is returned instead of hanging on stdin.
+5. **`--contract-source` override** — uses the explicitly provided local path
+   (see below). This is the last automatic stage.
+
+In non-interactive environments (CI pipelines) all automatic stages are tried
+in order. When all fail, an explicit error is returned. There is no interactive
+prompt in CI mode.
 
 ### Non-interactive / CI mode
 
@@ -92,8 +165,8 @@ explicit error:
 
 ```
 contract source not found: all discovery stages exhausted for contract "C..."
-  Stages tried: cache, registry (stellar.expert), GitHub retriever, --contract-source override
-  To resolve: provide --contract-source <path> pointing to the contract source directory,
+  Stages tried: build manifest, cache, registry (stellar.expert), GitHub retriever, --contract-source override
+  To resolve: provide --build-manifest <path> or --contract-source <path>,
   or verify the contract on stellar.expert to enable registry lookup.
   Use --skip-source-mapping to proceed without source mapping.
 ```
@@ -179,7 +252,7 @@ Then build:
 cargo build --target wasm32-unknown-unknown --release
 ```
 
-See [docs/debug-symbols-guide.md](debug-symbols-guide.md) for more details.
+See [docs/source-mapping-troubleshooting.md](source-mapping-troubleshooting.md) for more details.
 
 For Cargo manifests specifically, run `glassbox validate-cargo` to surface unsupported `lto` or `debug` values and receive actionable fixes before you build or replay a contract.
 
@@ -338,9 +411,7 @@ non-empty target path:
   Example: {"my_crate": "/path/to/my_crate/src"}
 ```
 
-Every alias target must be an existing directory. A missing target is
-rejected with `alias: target for "<name>" must point to an existing directory`.
-A relative target is resolved against the directory that holds the alias file.
+Every alias target must be an existing directory. A missing target produces a **warning** (not an error) during the `debug` command's preflight check — source mapping for that alias is skipped but the command continues. `LoadAliasConfig` (called standalone) returns an error on a missing target. A relative target is resolved against the directory that holds the alias file.
 
 ### Path remapping example
 

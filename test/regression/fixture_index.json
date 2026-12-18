@@ -1,64 +1,176 @@
 {
   "_comment": "Auto-generated catalogue of regression test fixtures. Regenerate with: scripts/index_regression_fixtures.sh",
   "generated_by": "scripts/index_regression_fixtures.sh",
-  "fixture_count": 8,
-  "layers": ["rpc", "replay", "trace", "session", "audit", "cli"],
+  "fixture_count": 21,
+  "layers": ["audit", "cli", "replay", "rpc", "session", "sourcemap", "trace"],
   "fixtures": [
     {
-      "path": "fixtures/rpc/rpc_gettransaction_notfound_issue150.json",
-      "layer": "rpc",
-      "failure_class": "rpc-not-found-masquerade",
-      "issue_ref": "150",
-      "test_name": "TestRegression_Guide_RPC_NotFound_MasqueradesAsConnectivity"
-    },
-    {
-      "path": "fixtures/rpc/rpc_sendtransaction_internal_error_pr_offline.json",
-      "layer": "rpc",
-      "failure_class": "rpc-error-normalization",
-      "issue_ref": "offline",
-      "test_name": "TestRegression_RPC_SendTransaction_InternalError_NormalizedOffline"
-    },
-    {
-      "path": "fixtures/replay/replay_budget_exhausted_issue319.registry.json",
-      "layer": "replay",
-      "failure_class": "budget-exhaustion-silent",
-      "issue_ref": "319",
-      "test_name": "TestRegression_Guide_Replay_BudgetExhaustion_SilentlySwallowed"
-    },
-    {
-      "path": "fixtures/trace/trace_empty_steps_pr319.trace.json",
-      "layer": "trace",
-      "failure_class": "empty-trace-silent-export",
-      "issue_ref": "319",
-      "test_name": "TestRegression_Trace_EmptyExport_ReturnsError"
-    },
-    {
-      "path": "fixtures/session/session_missing_txhash_issue230.session.json",
-      "layer": "session",
-      "failure_class": "missing-field-raw-error",
-      "issue_ref": "230",
-      "test_name": "TestRegression_Session_MissingTxHash_ValidationFails"
-    },
-    {
-      "path": "fixtures/audit/audit_empty_payload_rejected.payload.json",
+      "path": "test/regression/fixtures/audit/audit_empty_payload_rejected_issue1531.payload.json",
       "layer": "audit",
-      "failure_class": "empty-payload-signed",
-      "issue_ref": "",
-      "test_name": "TestRegression_Audit_EmptyPayload_Rejected"
+      "failure_class": "audit empty payload rejected",
+      "issue_ref": "issue1531",
+      "schema_version": "",
+      "test_name": "audit_empty_payload_rejected_issue1531"
     },
     {
-      "path": "fixtures/cli/cli_format_yaml_rejected_issue230.env.json",
+      "path": "test/regression/fixtures/cli/cli_format_yaml_rejected_issue230_env.json",
       "layer": "cli",
-      "failure_class": "late-validation",
-      "issue_ref": "230",
-      "test_name": "TestRegression_Guide_CLI_InvalidFormat_RejectedAtStartup"
+      "failure_class": "cli format yaml rejected env",
+      "issue_ref": "issue230",
+      "schema_version": "",
+      "test_name": "cli_format_yaml_rejected_issue230_env"
     },
     {
-      "path": "fixtures/cli/cli_format_yaml_rejected_issue230.expected.txt",
+      "path": "test/regression/fixtures/cli/cli_format_yaml_rejected_issue230_expected.txt",
       "layer": "cli",
-      "failure_class": "late-validation",
-      "issue_ref": "230",
-      "test_name": "TestRegression_Guide_CLI_InvalidFormat_RejectedAtStartup"
+      "failure_class": "cli format yaml rejected expected",
+      "issue_ref": "issue230",
+      "schema_version": "",
+      "test_name": "cli_format_yaml_rejected_issue230_expected"
+    },
+    {
+      "path": "test/regression/fixtures/replay/replay_budget_exhausted_issue319.registry.json",
+      "layer": "replay",
+      "failure_class": "replay budget exhausted",
+      "issue_ref": "issue319",
+      "schema_version": "1",
+      "test_name": "replay_budget_exhausted_issue319"
+    },
+    {
+      "path": "test/regression/fixtures/rpc/rpc_error_object_empty_message_issue1531.json",
+      "layer": "rpc",
+      "failure_class": "rpc error object empty message",
+      "issue_ref": "issue1531",
+      "schema_version": "",
+      "test_name": "rpc_error_object_empty_message_issue1531"
+    },
+    {
+      "path": "test/regression/fixtures/rpc/rpc_gethealth_both_result_and_error_issue1531.json",
+      "layer": "rpc",
+      "failure_class": "rpc gethealth both result and error",
+      "issue_ref": "issue1531",
+      "schema_version": "",
+      "test_name": "rpc_gethealth_both_result_and_error_issue1531"
+    },
+    {
+      "path": "test/regression/fixtures/rpc/rpc_gethealth_malformed_jsonrpc_version_issue1531.json",
+      "layer": "rpc",
+      "failure_class": "rpc gethealth malformed jsonrpc version",
+      "issue_ref": "issue1531",
+      "schema_version": "",
+      "test_name": "rpc_gethealth_malformed_jsonrpc_version_issue1531"
+    },
+    {
+      "path": "test/regression/fixtures/rpc/rpc_gethealth_truncated_missing_status_issue1531.json",
+      "layer": "rpc",
+      "failure_class": "rpc gethealth truncated missing status",
+      "issue_ref": "issue1531",
+      "schema_version": "",
+      "test_name": "rpc_gethealth_truncated_missing_status_issue1531"
+    },
+    {
+      "path": "test/regression/fixtures/rpc/rpc_gethealth_unknown_field_forward_compat_issue1531.json",
+      "layer": "rpc",
+      "failure_class": "rpc gethealth unknown field forward compat",
+      "issue_ref": "issue1531",
+      "schema_version": "",
+      "test_name": "rpc_gethealth_unknown_field_forward_compat_issue1531"
+    },
+    {
+      "path": "test/regression/fixtures/rpc/rpc_getlatestledger_truncated_zero_sequence_issue1531.json",
+      "layer": "rpc",
+      "failure_class": "rpc getlatestledger truncated zero sequence",
+      "issue_ref": "issue1531",
+      "schema_version": "",
+      "test_name": "rpc_getlatestledger_truncated_zero_sequence_issue1531"
+    },
+    {
+      "path": "test/regression/fixtures/rpc/rpc_getlatestledger_unknown_field_forward_compat_issue1531.json",
+      "layer": "rpc",
+      "failure_class": "rpc getlatestledger unknown field forward compat",
+      "issue_ref": "issue1531",
+      "schema_version": "",
+      "test_name": "rpc_getlatestledger_unknown_field_forward_compat_issue1531"
+    },
+    {
+      "path": "test/regression/fixtures/rpc/rpc_getledgerentries_entry_empty_key_issue1531.json",
+      "layer": "rpc",
+      "failure_class": "rpc getledgerentries entry empty key",
+      "issue_ref": "issue1531",
+      "schema_version": "",
+      "test_name": "rpc_getledgerentries_entry_empty_key_issue1531"
+    },
+    {
+      "path": "test/regression/fixtures/rpc/rpc_getledgerentries_entry_empty_xdr_issue1531.json",
+      "layer": "rpc",
+      "failure_class": "rpc getledgerentries entry empty xdr",
+      "issue_ref": "issue1531",
+      "schema_version": "",
+      "test_name": "rpc_getledgerentries_entry_empty_xdr_issue1531"
+    },
+    {
+      "path": "test/regression/fixtures/rpc/rpc_getledgerentries_truncated_missing_entries_issue1531.json",
+      "layer": "rpc",
+      "failure_class": "rpc getledgerentries truncated missing entries",
+      "issue_ref": "issue1531",
+      "schema_version": "",
+      "test_name": "rpc_getledgerentries_truncated_missing_entries_issue1531"
+    },
+    {
+      "path": "test/regression/fixtures/rpc/rpc_getledgerentries_unknown_field_forward_compat_issue1531.json",
+      "layer": "rpc",
+      "failure_class": "rpc getledgerentries unknown field forward compat",
+      "issue_ref": "issue1531",
+      "schema_version": "",
+      "test_name": "rpc_getledgerentries_unknown_field_forward_compat_issue1531"
+    },
+    {
+      "path": "test/regression/fixtures/rpc/rpc_gettransaction_notfound_issue150.json",
+      "layer": "rpc",
+      "failure_class": "rpc gettransaction notfound",
+      "issue_ref": "issue150",
+      "schema_version": "",
+      "test_name": "rpc_gettransaction_notfound_issue150"
+    },
+    {
+      "path": "test/regression/fixtures/rpc/rpc_sendtransaction_internal_error_offline_pr1531.json",
+      "layer": "rpc",
+      "failure_class": "rpc sendtransaction internal error offline",
+      "issue_ref": "pr1531",
+      "schema_version": "",
+      "test_name": "rpc_sendtransaction_internal_error_offline_pr1531"
+    },
+    {
+      "path": "test/regression/fixtures/rpc/rpc_simulatetransaction_truncated_empty_result_issue1531.json",
+      "layer": "rpc",
+      "failure_class": "rpc simulatetransaction truncated empty result",
+      "issue_ref": "issue1531",
+      "schema_version": "",
+      "test_name": "rpc_simulatetransaction_truncated_empty_result_issue1531"
+    },
+    {
+      "path": "test/regression/fixtures/rpc/rpc_simulatetransaction_unknown_field_forward_compat_issue1531.json",
+      "layer": "rpc",
+      "failure_class": "rpc simulatetransaction unknown field forward compat",
+      "issue_ref": "issue1531",
+      "schema_version": "",
+      "test_name": "rpc_simulatetransaction_unknown_field_forward_compat_issue1531"
+    },
+    {
+      "path": "test/regression/fixtures/session/session_missing_txhash_issue230.session.json",
+      "layer": "session",
+      "failure_class": "session missing txhash",
+      "issue_ref": "issue230",
+      "schema_version": "3",
+      "test_name": "session_missing_txhash_issue230"
+    },
+    {
+      "path": "test/regression/fixtures/trace/trace_empty_steps_pr319.trace.json",
+      "layer": "trace",
+      "failure_class": "trace empty steps",
+      "issue_ref": "pr319",
+      "schema_version": "2.0.0",
+      "test_name": "trace_empty_steps_pr319"
     }
   ]
 }

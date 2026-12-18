@@ -352,6 +352,65 @@ Replays a previously saved snapshot registry without any network connectivity. S
 | `--plan` | `false` | Print the execution plan (network requests, files, signing, outputs) and exit without running. Unlike `--dry-run`, `--plan` can be combined with local input modes and does not require a hash. |
 | `--verbose`, `-v` | `false` | Enable verbose logging (equivalent to `--log-level=debug`). |
 
+### Output volume by `--trace-verbosity` mode
+
+The three `--trace-verbosity` values control what fields are present in every
+trace step and in diagnostic events. The table below shows what each mode
+keeps, based on `internal/trace/verbosity.go`.
+
+| Field / section | `summary` | `normal` (default) | `verbose` |
+|---|:---:|:---:|:---:|
+| Step number, operation, contract ID, function name | ✓ | ✓ | ✓ |
+| Return value | — | ✓ | ✓ |
+| Arguments (decoded) | — | ✓ | ✓ |
+| Source file and line (`source_file`, `source_line`) | — | ✓ | ✓ |
+| GitHub source link | — | ✓ | ✓ |
+| Diagnostic event topics and data | — | ✓ | ✓ |
+| Raw arguments / raw return value | — | — | ✓ |
+| WASM instruction string | — | — | ✓ |
+| Host state and memory snapshots | — | — | ✓ |
+| `DiagnosticEvents` array in the trace | — | ✓ | ✓ |
+
+**`summary`** — smallest output. Diagnostic events are dropped from the trace
+entirely. Source locations are stripped, so reviewer comments anchored to a
+source file or line will not resolve. Use this mode for quick pipeline checks or
+when output size matters.
+
+**`normal`** (default) — source locations, decoded arguments, return values, and
+diagnostic event topics/data are all present. Raw byte-level fields
+(`RawArguments`, `RawReturnValue`, `WasmInstruction`) are omitted to keep
+output readable.
+
+**`verbose`** — no filtering; every field is passed through, including WASM
+instruction strings, raw arguments, and host-state snapshots. Use this when
+diagnosing a subtle execution issue or comparing raw bytecode behavior.
+
+> **Note:** `--trace-verbosity` applies to the execution trace, not to log
+> output. Use `--verbose` / `-v` (or `--log-level=debug`) to increase
+> diagnostic log volume independently.
+
+**Examples:**
+
+```sh
+# Minimal output — suitable for CI pass/fail checks
+glassbox debug --trace-verbosity summary --network testnet abc123...def789
+
+# Default — source locations and decoded arguments included
+glassbox debug --network testnet abc123...def789
+
+# Full detail — WASM instructions, raw arguments, host state
+glassbox debug --trace-verbosity verbose --network testnet abc123...def789
+
+# Verbose trace as machine-readable JSON
+glassbox debug --trace-verbosity verbose --format json abc123...def789
+```
+
+> **Large traces:** When a trace exceeds export size thresholds (HTML > 10 000
+> steps, plain text > 5 000 steps), the exporter suggests dropping to
+> `--trace-verbosity summary` or switching to `--format json` to stay within
+> limits. See [trace-export-validation.md](./trace-export-validation.md) for
+> the full export size policy.
+
 ---
 
 ## Performance Metrics (`--show-metrics`)
@@ -413,7 +472,7 @@ When `--show-metrics` is set, a performance summary is printed after the simulat
 |---|---|---|
 | `--snapshot` | _(none)_ | Load pre-captured ledger state from a JSON snapshot instead of fetching from the network. |
 | `--live` / `--latest-ledger` | `false` | Replay against the current validated ledger state (live data). |
-| `--protocol-version` | _(auto)_ | Override the Soroban protocol version for simulation. |
+| `--protocol-version` | _(auto)_ | Override the Soroban protocol version for simulation. Supported range: `20`–`23`. |
 | `--mock-time` | `0` | Override the ledger timestamp (Unix seconds). |
 | `--mock-base-fee` | `0` | Override the base fee (stroops) for fee sufficiency checks. |
 | `--mock-gas-price` | `0` | Override the gas price multiplier. |
@@ -421,7 +480,69 @@ When `--show-metrics` is set, a performance summary is printed after the simulat
 | `--mock-ledger-manifest` | _(none)_ | Path to a JSON manifest containing `ledger_entries` for bulk override. |
 | `--op` / `--operation` | `-1` (all) | Select a specific zero-based operation index. Use `0` for first, `1` for second, etc. Values below `-1` are rejected. |
 
+### Protocol version compatibility (`--protocol-version`)
+
+`--protocol-version` pins the Soroban protocol version used by the local
+simulator instead of letting it negotiate one from the network. The flag is
+validated by `validateProtocolVersion` in `internal/cmd/debug_dry_run.go`,
+which accepts only the range **20–23** (inclusive). Any other value is rejected
+during preflight, before any network call or simulation.
+
+**Assumptions for the examples below:** a Unix-like shell, network access to
+the selected `--network` RPC endpoint, and a valid 64-character lowercase hex
+transaction hash (shown abbreviated as `5c0a…90ab` for readability — substitute
+a real hash).
+
+```sh
+# Pin the simulator to protocol version 22 on testnet
+glassbox debug --network testnet --protocol-version 22 5c0a1234567890abcdef1234567890abcdef1234567890abcdef1234567890ab
+```
+
+An unsupported version fails immediately with an error naming the value and the
+supported range:
+
+```sh
+glassbox debug --network testnet --protocol-version 24 5c0a1234567890abcdef1234567890abcdef1234567890abcdef1234567890ab
+```
+
+```
+Error: protocol version 24 is outside the supported range (20-23)
+```
+
+> **Note:** `--protocol-version` is not checked under `--dry-run` (see
+> [Validation & Dry-Run](#validation--dry-run)); the range check above runs in
+> the shared preflight, so an out-of-range value is still rejected before the
+> dry-run plan is rendered.
+
+### Selecting a single operation (`--op` / `--operation`)
+
+Transactions can contain multiple operations. By default `debug` simulates and
+traces **all** operations (`--op -1`). Pass `--op <n>` (or the legacy alias
+`--operation <n>`) to isolate one operation.
+
+- Indices are **zero-based**: `0` is the first operation, `1` the second, and so on.
+- `-1` (the default) means "all operations".
+- Values below `-1` are rejected during preflight; the error message suggests
+  `0` for the first operation.
+
+**Assumptions:** same as above — network access to the selected `--network` and
+a valid 64-character lowercase hex transaction hash.
+
+```sh
+# Trace only the second operation (index 1) of the transaction
+glassbox debug --network testnet --op 1 5c0a1234567890abcdef1234567890abcdef1234567890abcdef1234567890ab
+```
+
+The trace output then contains only the selected operation's steps, and the
+operation header reports the zero-based index:
+
+```
+Operation 1 (index 1): invokeContractFunction
+  ...
+```
+
 ---
+=======
 
 ## Source Mapping Flags
 
@@ -824,11 +945,44 @@ Pins an RPC endpoint URL with the saved session so that when the session is resu
 
 ---
 
+## Authorization Debugging
+
+After a `glassbox debug` run you may want to analyze which signatures or
+thresholds caused an authorization failure. That analysis is a separate command:
+
+```sh
+glassbox auth-debug <transaction-hash>
+
+# Detailed report with summary metrics and missing signers
+glassbox auth-debug --detailed <transaction-hash>
+
+# Machine-readable JSON (--detailed has no effect; JSON always contains full detail)
+glassbox auth-debug --json <transaction-hash>
+
+# Force a specific network when auto-detection is unreliable
+glassbox auth-debug --network testnet <transaction-hash>
+```
+
+`auth-debug` validates all inputs before making any network call: the
+transaction hash must be exactly 64 hex characters, `--rpc-url` must use
+`http`/`https`, and `--network` must be `testnet`, `mainnet`, or `futurenet`.
+When no Soroban authorization entries are found in the transaction a warning is
+written to **stderr** explaining that the `SUCCEEDED` status means only "no
+failures recorded", not a verified pass.
+
+Full reference: [auth-debug-command.md](./auth-debug-command.md).
+
+---
+
+## See also
+
+- [`glassbox auth-debug`](./auth-debug-command.md) — multi-signature and threshold authorization tracing
+- [`glassbox session` subcommand reference](./session-reference.md) — all session subcommands in one place
 - [`glassbox profile`](./trace-profiling.md) — gas usage analysis, pprof flamegraph generation, and profiling export
 - [`glassbox doctor`](./sandboxed-replay.md) — environment setup checker
-- [`glassbox session`](./session-bookmarking.md) — save and restore debug sessions
 - [Trace export validation](./trace-export-validation.md) — validation checks for `--trace-output`
 - [Snapshot deduplication](./snapshot-deduplication.md)
 - [Source mapping](./source-mapping.md)
 - [Audit signing](./audit-signing.md)
+- [Navigation map](./navigation-map.md) — goal-oriented journey index
 - [Command Security Review Guide](./command-security-review.md) — checklist and worked examples for secrets, paths, network, subprocesses, and output redaction required for every new command

@@ -15,21 +15,21 @@ what was published without trusting the CI environment.
 | `glassbox-darwin-arm64` | Reproducible | Same |
 | `glassbox-windows-amd64.exe` | Reproducible | Same |
 | `*.tar.gz` | Reproducible | `--sort=name`, `--mtime=@EPOCH`, `--owner=0` |
-| `*.zip` | Reproducible | `zip -X` strips metadata |
+| `*.zip` | Reproducible | `zip --no-dir-entries -X` strips metadata |
 | `checksums.sha256` | Reproducible | `LC_ALL=C sort` for stable ordering |
 | Rust simulator binary | Partial | Depends on `rust-toolchain.toml` pin |
 | TypeScript `dist/` | Best-effort | `npm ci` + pinned `package-lock.json` |
 
 ## Toolchain pins
 
-All toolchain versions are recorded in [`toolchain.json`](../toolchain.json)
+All toolchain versions are recorded in [`go.mod`](../go.mod)
 at the repository root and enforced in CI.
 
 | Ecosystem | Pin location | Current version |
 |-----------|-------------|-----------------|
-| Go | `go.mod` (`go` directive) + `setup-go` `go-version-file` | 1.24.x |
+| Go | `go.mod` (`go` directive) + `setup-go` `go-version-file` | 1.26 |
 | Rust | [`rust-toolchain.toml`](../rust-toolchain.toml) | 1.86.0 |
-| Node | `setup-node` `node-version` in CI + `toolchain.json` | 20.19.0 LTS |
+| Node | `setup-node` `node-version` in CI workflows | 20 (LTS) |
 | npm packages | `package-lock.json` (committed) | — |
 | Go modules | `go.sum` (committed) | — |
 | Cargo crates | `Cargo.lock` (committed) | — |
@@ -57,6 +57,12 @@ and `/Users/alice/go/pkg` produce different binaries.
 timestamp of the HEAD commit), not from the wall clock, so it is the same in
 every build of the same commit.
 
+> **Makefile note:** `BUILD_DATE` in the Makefile is computed from
+> `SOURCE_DATE_EPOCH` using `date -u -d @EPOCH` (GNU/Linux) or
+> `date -u -r EPOCH` (BSD/macOS). It must not be derived from `date -u`
+> without the epoch argument, as wall-clock time differs between machines and
+> build runs.
+
 **`CGO_ENABLED=0`** disables the C toolchain entirely. CGO output includes host
 paths and can vary between systems.
 
@@ -73,9 +79,10 @@ during the build, which varies.
 **`--owner=0 --group=0 --numeric-owner`** strips UID/GID names. A file owned
 by `runner` on GitHub Actions vs `alice` locally would otherwise differ.
 
-**`zip -X`** (`--no-dir-entries`) strips the "extra field" metadata that zip
-normally records (OS type, timestamps in extended attributes) to produce a
-deterministic archive.
+**`zip --no-dir-entries -X`** — `--no-dir-entries` (`-D`) omits directory
+entries so the archive contains only files, and `-X` (`--no-extra`) strips the
+"extra field" metadata that zip normally records (OS type, timestamps, extended
+attributes) to produce a deterministic archive.
 
 ### Checksums file
 
@@ -101,12 +108,27 @@ Reference: <https://reproducible-builds.org/docs/source-date-epoch/>
 ### Quick check (one target)
 
 ```bash
-# Verify linux/amd64 is reproducible on your machine
+# Verify linux/amd64 is reproducible on your machine (default)
 make reproducibility-check
 
-# Or specify a different target
+# Supported targets: linux-amd64, linux-arm64, darwin-amd64, darwin-arm64, windows-amd64
 bash scripts/check-reproducibility.sh linux-arm64
+
+# Windows produces a reproducible .zip instead of a .tar.gz
+bash scripts/check-reproducibility.sh windows-amd64
 ```
+
+> **darwin and windows targets:** `check-reproducibility.sh` cross-compiles
+> (`GOOS=darwin` / `GOOS=windows`) and compares the resulting binaries and
+> archives. The compilation step runs on any host with Go installed; no macOS
+> machine or Wine installation is required to verify that two builds produce
+> identical bytes. Executing the darwin or Windows binary is a separate step
+> (see `scripts/verify-release.sh`).
+>
+> In CI, `scripts/verify-release.sh` smoke-tests each binary on the native
+> runner where possible. For darwin binaries built on a Linux CI runner the
+> execution tests are reported as `[SKIP-UNAVAILABLE]` — this is expected and
+> does not indicate a build failure. The presence and SHA-256 checks still run.
 
 Expected output when reproducible:
 
@@ -189,6 +211,75 @@ trigger. It:
 
 ## Troubleshooting
 
+### Triage sequence: separating timestamp, ordering, and content differences
+
+A reproducibility failure can come from three distinct sources.
+Work through them in order — each test takes seconds and rules out a whole
+class of causes without installing additional tools.
+
+**Step 1 — Compare checksums first.**
+
+```bash
+# Preserve both build directories from the last run
+KEEP_BUILD_DIRS=1 bash scripts/check-reproducibility.sh linux-amd64
+# The script prints the two temp dir paths.
+```
+
+| Which hashes differ? | Most likely cause |
+|----------------------|-------------------|
+| Binary identical, archive differs | Archive metadata (mtime, owner, sort order) |
+| Binary differs, archive also differs | Build-time non-determinism in the binary |
+| Both identical | Builds are reproducible — no action needed |
+
+**Step 2 — Isolate archive metadata.**
+
+If the binary hashes match but the archive hashes differ, the issue is in how
+`tar` or `zip` assembles the file — not in the Go compiler output. Run the
+comparison on extracted contents to confirm:
+
+```bash
+# Extract both archives into separate directories and compare the binaries inside
+mkdir /tmp/arc1 /tmp/arc2
+tar -xzf /tmp/tmp.XXXXX/glassbox-linux-amd64.tar.gz -C /tmp/arc1
+tar -xzf /tmp/tmp.YYYYY/glassbox-linux-amd64.tar.gz -C /tmp/arc2
+sha256sum /tmp/arc1/glassbox-linux-amd64 /tmp/arc2/glassbox-linux-amd64
+```
+
+If these SHA-256 values match, the binaries inside are identical and only the
+archive wrapper differs. See [Archive hashes differ but binary hashes match](#archive-hashes-differ-but-binary-hashes-match) below for the specific flags to check.
+
+**Step 3 — Inspect archive metadata directly (optional, requires `python3`).**
+
+`python3` is pre-installed on most Linux and macOS systems and does not require
+additional packages:
+
+```bash
+python3 - /tmp/tmp.XXXXX/glassbox-linux-amd64.tar.gz <<'EOF'
+import tarfile, sys
+with tarfile.open(sys.argv[1]) as tf:
+    for m in tf.getmembers():
+        print(f"name={m.name}  mtime={m.mtime}  uid={m.uid}  gid={m.gid}  uname={m.uname}  gname={m.gname}")
+EOF
+```
+
+Run the same command on the second archive and diff the output. Any line that
+differs identifies the metadata field causing the mismatch.
+
+**Step 4 — Deep binary analysis (optional, requires `diffoscope`).**
+
+`diffoscope` is a third-party tool. Install it only when the binary hashes
+already differ and you need section-level detail:
+
+```bash
+# Install (optional — not required for most investigations)
+pip install diffoscope   # or: apt install diffoscope
+
+KEEP_BUILD_DIRS=1 bash scripts/check-reproducibility.sh linux-amd64
+diffoscope /tmp/tmp.XXXXX/glassbox-linux-amd64 /tmp/tmp.YYYYY/glassbox-linux-amd64
+```
+
+---
+
 ### Binary hashes differ
 
 Work through this checklist:
@@ -215,7 +306,7 @@ Work through this checklist:
    code.
 
 6. **Different Go toolchain** — Confirm both builds use the exact same Go
-   version. A minor version difference (1.24.3 vs 1.24.4) can change binary
+   version. A patch-level difference (e.g. 1.26.0 vs 1.26.1) can change binary
    content.
 
 ### Archive hashes differ but binary hashes match
@@ -230,19 +321,6 @@ Work through this checklist:
    Always use `--owner=0 --group=0 --numeric-owner`.
 
 4. **`zip` extra fields** — Use `zip -X` to strip metadata.
-
-### Using diffoscope for detailed analysis
-
-```bash
-# Install
-pip install diffoscope   # or: apt install diffoscope
-
-# Run with KEEP_BUILD_DIRS=1 to preserve temp directories
-KEEP_BUILD_DIRS=1 bash scripts/check-reproducibility.sh linux-amd64
-
-# Script prints the temp dir paths; then:
-diffoscope /tmp/tmp.XXXXX/glassbox-linux-amd64 /tmp/tmp.YYYYY/glassbox-linux-amd64
-```
 
 `diffoscope` will recursively disassemble the ELF binary and show exactly which
 section differs and why.

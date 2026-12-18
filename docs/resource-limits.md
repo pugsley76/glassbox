@@ -102,6 +102,53 @@ setting name, default value, and unit.
 Check the `code` field in the JSON error output first — it is the most
 reliable discriminator when multiple limits are configured.
 
+## Resource failure classification
+
+The limits above govern response payload size, but `glassbox` can also fail
+due to CPU time, memory, disk space, or network timeout constraints imposed by
+the host or the RPC endpoint. Use this table to classify those failures before
+adjusting any limit.
+
+| Failure category | Observable symptom | Likely cause | First step |
+|------------------|--------------------|--------------|------------|
+| **CPU / timeout** | `context deadline exceeded` or `rpc: request timed out after Xs` in stderr | The RPC endpoint took too long to respond, or a local simulation step ran past its budget | Add `--rpc-timeout <seconds>` (default: 30 s) to extend the per-request deadline; check endpoint latency with `glassbox health --network <net>` |
+| **Memory — per-response** | `ERR_PAYLOAD_TOO_LARGE` | A single RPC response body exceeded `DefaultResponsePayloadLimit` (32 MiB) | Raise `--rpc-response-limit`; see [Per-response limit example](#per-response-limit--large-getledgerentries-response) |
+| **Memory — aggregate** | `ERR_AGGREGATE_LIMIT_EXCEEDED` | Cumulative bytes across the session exceeded `DefaultAggregateFetchLimit` (512 MiB) | Raise `--rpc-aggregate-limit` or split the session; see [Aggregate limit example](#aggregate-limit--long-debugging-session-with-many-requests) |
+| **Memory — process OOM** | Process killed with no typed error; OS logs show OOM killer or `signal: killed` | The Go process itself ran out of system memory, independent of the bounded-reader limits | Reduce request scope or increase host memory; the bounded-reader limits do not protect against in-process allocations outside the fetch path |
+| **Disk — session state** | `no space left on device` writing to `/app/sessions` | The session volume or bind-mount path is full | Free disk space or point `--session-dir` at a path with more capacity |
+| **Disk — cache** | `no space left on device` writing to `/app/cache` | The RPC cache volume is full | Prune old cache entries with `glassbox cache prune`, or mount a larger volume at `/app/cache` |
+| **Network timeout** | `dial tcp: i/o timeout` or `connection refused` | The RPC endpoint is unreachable or the network path has high latency | Verify connectivity with `glassbox health --network <net>`; use `--rpc-timeout` to extend the deadline for high-latency links |
+
+### Distinguishing a payload limit from a process OOM
+
+A payload limit always produces a typed JSON error on stderr with a `code`
+field. A process OOM does not — the process exits without printing a structured
+error. If `glassbox` exits silently with a non-zero status and no JSON output,
+the cause is likely an OOM kill rather than a bounded-reader limit.
+
+```bash
+# Check whether the last run was OOM-killed (Linux)
+dmesg | grep -i "killed process" | tail -5
+
+# Or check the container exit code (137 = SIGKILL, typical for OOM)
+docker inspect --format='{{.State.ExitCode}}' <container-name>
+```
+
+### Timeout vs. disk vs. network — quick triage
+
+```bash
+# 1. Check endpoint reachability first
+glassbox health --network testnet
+
+# 2. Check available disk space for the session and cache volumes
+df -h /app/sessions /app/cache   # inside the container
+# or on the host:
+df -h ./sessions ./cache
+
+# 3. Run with increased verbosity to surface the first error
+glassbox debug --verbose <tx-hash> 2>&1 | head -40
+```
+
 ## Per-category examples
 
 Each example below changes **only the limit relevant to that category**.

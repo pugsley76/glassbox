@@ -1,0 +1,13 @@
+{
+  "_comment": "Reproduces the gethealth forward-compatibility class (tracked in issue #1531): a GetHealth response that includes an unrecognised field must be accepted without error. This guards against strict-unmarshalling regressions when the RPC server adds new fields. Registered in the naming-convention cleanup batch.",
+  "_failure_class": "gethealth-unknown-field-forward-compat",
+  "_issue": "1531",
+  "_test": "TestRegression_RPC_GetHealth_UnknownField_ForwardCompat",
+  "jsonrpc": "2.0",
+  "result": {
+    "status": "healthy",
+    "latestLedger": 1000,
+    "futureField": "some_future_value"
+  },
+  "id": 1
+}

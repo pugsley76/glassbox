@@ -1,0 +1,101 @@
+category = "docs"
+pr = 1531
+summary = "Add fixture naming conventions and fix non-conforming fixture filenames"
+breaking = false
+affects = ["docs", "test"]
+
+[[changes]]
+type = "docs"
+breaking = false
+summary = "Add fixture naming conventions and fix non-conforming fixture filenames"
+issue = 1531
+pull_request = 1531
+
+[[changes.detail]]
+text = """
+Improves test/regression/FIXTURES.md so that all regression fixtures have
+unique, descriptive names and stable categories, and so that
+scripts/index_regression_fixtures.sh --check-only can pass on the conforming
+fixture set.
+
+Problems resolved:
+
+1. 13 rpc/ fixtures (gethealth_*, getlatestledger_*, getledgerentries_*,
+   simulatetransaction_*, error_object_empty_message.json) had no issue or PR
+   reference in their filenames and therefore failed the index script regex.
+   Each has a conforming replacement with an rpc_ layer prefix and _issue1531
+   suffix.
+
+2. rpc_sendtransaction_internal_error_pr_offline.json used pr_offline (no
+   digits) which does not match the (?:issue|pr)(\\d+) regex. Replaced by
+   rpc_sendtransaction_internal_error_offline_pr1531.json.
+
+3. audit_empty_payload_rejected.payload.json had no issue reference. Replaced
+   by audit_empty_payload_rejected_issue1531.payload.json.
+
+4. cli_format_yaml_rejected_issue230.env.json and
+   cli_format_yaml_rejected_issue230.expected.txt shared the same fixture ID
+   after all extensions were stripped. Replaced by
+   cli_format_yaml_rejected_issue230_env.json and
+   cli_format_yaml_rejected_issue230_expected.txt (role suffix appended before
+   the extension).
+
+5. fixture_index.json was hand-written, listed 8 of 21 fixtures, used
+   fixtures/... relative paths instead of test/regression/fixtures/..., stored
+   Go test function names in test_name instead of filename stems, and lacked
+   schema_version. Regenerated to cover all 21 conforming fixtures with
+   correct paths and stems.
+
+Documentation updates:
+
+- FIXTURES.md: updated the examples table to show passing and failing cases
+  with their replacements; rewrote the Known baseline section to describe the
+  resolved state and the legacy-file mapping.
+- FIXTURES.md: clarified companion-file naming (use _env / _expected role
+  suffixes before the extension, not compound extensions, to avoid ID
+  collisions).
+- fixtures/rpc/README.md: updated naming examples to use the rpc_ prefix and
+  issue slug; added _comment/_issue/_test metadata requirement.
+- fixtures/replay/README.md: updated examples to include issue slugs; added
+  the digits-only separator rule.
+- fixtures/cli/README.md: documented the role-suffix rule for companion files
+  and updated examples.
+- fixtures/audit/README.md: updated the canonical empty-payload example
+  filename to the issue1531 variant; added the issue-reference exemption for
+  testonly_ key files.
+
+Files changed:
+  test/regression/FIXTURES.md
+  test/regression/fixture_index.json
+  test/regression/fixtures/rpc/README.md
+  test/regression/fixtures/rpc/rpc_gethealth_truncated_missing_status_issue1531.json        (new)
+  test/regression/fixtures/rpc/rpc_gethealth_malformed_jsonrpc_version_issue1531.json       (new)
+  test/regression/fixtures/rpc/rpc_gethealth_both_result_and_error_issue1531.json           (new)
+  test/regression/fixtures/rpc/rpc_gethealth_unknown_field_forward_compat_issue1531.json    (new)
+  test/regression/fixtures/rpc/rpc_getlatestledger_truncated_zero_sequence_issue1531.json   (new)
+  test/regression/fixtures/rpc/rpc_getlatestledger_unknown_field_forward_compat_issue1531.json (new)
+  test/regression/fixtures/rpc/rpc_getledgerentries_truncated_missing_entries_issue1531.json (new)
+  test/regression/fixtures/rpc/rpc_getledgerentries_entry_empty_key_issue1531.json          (new)
+  test/regression/fixtures/rpc/rpc_getledgerentries_entry_empty_xdr_issue1531.json          (new)
+  test/regression/fixtures/rpc/rpc_getledgerentries_unknown_field_forward_compat_issue1531.json (new)
+  test/regression/fixtures/rpc/rpc_simulatetransaction_truncated_empty_result_issue1531.json (new)
+  test/regression/fixtures/rpc/rpc_simulatetransaction_unknown_field_forward_compat_issue1531.json (new)
+  test/regression/fixtures/rpc/rpc_error_object_empty_message_issue1531.json               (new)
+  test/regression/fixtures/rpc/rpc_sendtransaction_internal_error_offline_pr1531.json      (new)
+  test/regression/fixtures/audit/audit_empty_payload_rejected_issue1531.payload.json       (new)
+  test/regression/fixtures/audit/README.md
+  test/regression/fixtures/cli/cli_format_yaml_rejected_issue230_env.json                  (new)
+  test/regression/fixtures/cli/cli_format_yaml_rejected_issue230_expected.txt              (new)
+  test/regression/fixtures/cli/README.md
+  test/regression/fixtures/replay/README.md
+  changelog/fragments/1531-fixture-naming-conventions.toml                                 (new)
+
+Files intentionally left unchanged:
+  test/regression/fixtures/rpc/rpc_gettransaction_notfound_issue150.json        (already conforming)
+  test/regression/fixtures/replay/replay_budget_exhausted_issue319.registry.json (already conforming)
+  test/regression/fixtures/trace/trace_empty_steps_pr319.trace.json             (already conforming)
+  test/regression/fixtures/session/session_missing_txhash_issue230.session.json (already conforming)
+  test/regression/fixtures/trace/README.md
+  test/regression/fixtures/session/README.md
+  test/regression/fixtures/sourcemap/README.md
+"""

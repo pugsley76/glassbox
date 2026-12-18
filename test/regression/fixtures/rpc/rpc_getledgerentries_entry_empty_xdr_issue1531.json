@@ -1,0 +1,18 @@
+{
+  "_comment": "Reproduces the getledgerentries empty-xdr class (tracked in issue #1531): an entry with a non-empty key but an empty 'xdr' string must be rejected with a validation error rather than forwarded to the XDR decoder. Registered in the naming-convention cleanup batch.",
+  "_failure_class": "getledgerentries-entry-empty-xdr",
+  "_issue": "1531",
+  "_test": "TestRegression_RPC_GetLedgerEntries_Entry_EmptyXDR",
+  "jsonrpc": "2.0",
+  "result": {
+    "latestLedger": 500,
+    "entries": [
+      {
+        "key": "AAAA",
+        "xdr": "",
+        "lastModifiedLedger": 400
+      }
+    ]
+  },
+  "id": 1
+}

@@ -1,0 +1,20 @@
+{
+  "_comment": "Reproduces the getledgerentries forward-compatibility class (tracked in issue #1531): a GetLedgerEntries response and its entry objects may include unrecognised fields from a newer RPC server version. Both the envelope and each entry must be accepted without error. Registered in the naming-convention cleanup batch.",
+  "_failure_class": "getledgerentries-unknown-field-forward-compat",
+  "_issue": "1531",
+  "_test": "TestRegression_RPC_GetLedgerEntries_UnknownField_ForwardCompat",
+  "jsonrpc": "2.0",
+  "result": {
+    "latestLedger": 500,
+    "entries": [
+      {
+        "key": "AAAA",
+        "xdr": "BBBB",
+        "lastModifiedLedger": 400,
+        "futureMetadata": "some_future_metadata"
+      }
+    ],
+    "futureField": "some_future_value"
+  },
+  "id": 1
+}

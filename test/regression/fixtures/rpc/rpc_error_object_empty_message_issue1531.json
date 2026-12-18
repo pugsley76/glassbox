@@ -1,0 +1,12 @@
+{
+  "_comment": "Reproduces the error-object empty-message class (tracked in issue #1531): a JSON-RPC error object with a non-null but empty 'message' string must produce a user-facing diagnostic that does not expose a raw empty string or panic. The error normalizer must substitute a safe fallback message. Registered in the naming-convention cleanup batch.",
+  "_failure_class": "error-object-empty-message",
+  "_issue": "1531",
+  "_test": "TestRegression_RPC_ErrorObject_EmptyMessage",
+  "jsonrpc": "2.0",
+  "error": {
+    "code": -32603,
+    "message": ""
+  },
+  "id": 1
+}

@@ -5,16 +5,30 @@ drive the binary through `integration.runErst()`.
 
 ## File naming
 
+Follow the repository-wide convention defined in
+[`test/regression/FIXTURES.md`](../../FIXTURES.md):
+
 ```
-<command>_<scenario>_<issue-or-pr-slug>.input.txt    # stdin / flag value input
-<command>_<scenario>_<issue-or-pr-slug>.expected.txt # expected stdout/stderr fragment
-<command>_<scenario>_<issue-or-pr-slug>.env.json     # environment variable overrides
+cli_<command>_<scenario>_<issue-or-pr-slug>_env.json      # environment variable overrides
+cli_<command>_<scenario>_<issue-or-pr-slug>_input.txt     # stdin / flag value input
+cli_<command>_<scenario>_<issue-or-pr-slug>_expected.txt  # expected stdout/stderr fragment
+```
+
+**Companion files** (env + expected for the same scenario) must have
+**distinct stems** after all extensions are stripped.  The index script strips
+every extension, so `foo_issue1.env.json` and `foo_issue1.expected.txt` both
+become `foo_issue1` and collide.  Append a role suffix (`_env`, `_expected`,
+`_input`) before the extension to keep stems unique:
+
+```
+cli_format_yaml_rejected_issue230_env.json      ← stem: cli_format_yaml_rejected_issue230_env
+cli_format_yaml_rejected_issue230_expected.txt  ← stem: cli_format_yaml_rejected_issue230_expected
 ```
 
 Examples:
-- `debug_invalid_hash_error_message.expected.txt`
-- `session_list_empty_store.expected.txt`
-- `audit_sign_missing_payload_rejected.expected.txt`
+- `cli_format_yaml_rejected_issue230_env.json`
+- `cli_format_yaml_rejected_issue230_expected.txt`
+- `cli_debug_invalid_hash_error_message_issue99_expected.txt`
 
 ## Rules
 
@@ -22,5 +36,7 @@ Examples:
   actual command output (substring match, not exact).
 - Do not hard-code version numbers or timestamps in expected output; use
   `<VERSION>` and `<TIMESTAMP>` as placeholders and strip them before matching.
-- env.json files are flat `{"KEY": "VALUE"}` objects.  Never include real tokens
-  or credentials.
+- `_env.json` files are flat `{"KEY": "VALUE"}` objects.  Never include real
+  tokens or credentials.
+- Every fixture filename must contain `issue<N>` or `pr<N>` (digits only,
+  no separator) to pass `scripts/index_regression_fixtures.sh --check-only`.

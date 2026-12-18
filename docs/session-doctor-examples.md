@@ -94,6 +94,90 @@ and the session is treated as degraded.
 
 ---
 
+## Worked interpretation examples
+
+Each example below states its assumptions, shows the command, a representative
+output excerpt, how to read it, and the remediation step. Output excerpts are
+derived from the checks in `internal/cmd/doctor.go`,
+`internal/session/schema.go`, and `internal/session/lock.go`; local paths and
+generated IDs are replaced with fixed placeholders.
+
+**Assumptions for all examples:** Linux or macOS shell, a local
+`~/.Glassbox/sessions.db` store, and a `glassbox` binary built from this
+repository (`go build ./cmd/glassbox`). No network access or credentials are
+required — `session doctor` is read-only apart from stale temp/lock cleanup.
+
+### Schema finding — unsupported schema version
+
+```
+Session store: 1 session(s), 0 healthy, 1 degraded — run 'glassbox session list' for details.
+
+Degraded sessions (1):
+
+Session sess-7c8d9e0f:
+  1. [SchemaVersion] session schema version 0 is older than supported version 1
+     Hint: the session was written by an older build; delete and recreate it with the current binary
+
+1 session(s) failed diagnostics
+```
+
+**Interpretation:** the row's `schema_version` column does not match the
+version this binary understands (`internal/session/schema.go`). The doctor
+cannot safely decode the record, so it is reported as degraded rather than
+migrated in place.
+
+**Remediation:** confirm the affected session, then delete and recreate it with
+the current binary:
+
+```bash
+glassbox session list
+glassbox session delete sess-7c8d9e0f
+glassbox debug <tx-hash> --network testnet
+```
+
+### Lock finding — stale advisory lock file
+
+```
+Session store: 2 session(s) — all healthy.
+Removed 1 stale advisory lock file(s) from ~/.Glassbox/locks/
+```
+
+**Interpretation:** a `~/.Glassbox/locks/<id>.lock` file was left behind by a
+process that is no longer running (`internal/session/lock.go`). The doctor
+removes only locks whose owning process is dead; locks held by a live process
+are left untouched and are not reported as errors.
+
+**Remediation:** none required — the stale lock has already been removed. If
+you see repeated stale locks, check for crashed or killed `glassbox` processes
+before re-running. See [Session locking](session-locking.md) for how locks are
+acquired and released.
+
+### Integrity finding — missing transaction hash
+
+```
+Session store: 2 session(s), 1 healthy, 1 degraded — run 'glassbox session list' for details.
+
+Degraded sessions (1):
+
+Session sess-0a1b2c3d:
+  1. [TxHash] transaction hash is missing or empty
+     Hint: re-run 'glassbox debug <tx-hash> --network testnet' to recreate this session
+
+1 session(s) failed diagnostics
+```
+
+**Interpretation:** the session row has no `tx_hash`, so the record cannot be
+trusted or resumed. This is an integrity finding, not a schema or lock issue.
+
+**Remediation:** inspect with `glassbox session list` (read-only), then delete
+and recreate the session as shown in
+[Unhealthy output — missing transaction hash](#unhealthy-output--missing-transaction-hash)
+above. If you need to move a healthy session between machines, follow
+[Session portability](session-portability.md) instead of copying the store by
+hand.
+
+---
+
 ## Stale file cleanup (informational)
 
 When stale temp or lock files are found the doctor prints extra lines after the
