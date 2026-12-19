@@ -3,6 +3,8 @@
 Purpose
 - A scheduled, versioned validation suite exercising primary user journeys
   using deterministic, sanitized fixtures.
+- A fuzz testing regime that exercises boundary conditions and malformed inputs
+  to catch panics, memory violations, and logic errors before they reach users.
 
 Goals
 - Exercise transaction debug, replay/trace, profile export, session save, audit
@@ -10,6 +12,8 @@ Goals
 - Run against at least Linux and one additional platform (Windows).
 - Produce sanitized artifacts and a machine-readable summary so failures map to
   the broken stage and include fingerprints for regression detection.
+- Attribute fuzz findings to the correct subsystem (decoder, WASM parser, session
+  archive, etc.) to guide rapid triage and resolution.
 
 Running locally
 
@@ -116,6 +120,96 @@ The invalid invocation prints an error identifying the unknown subsystem and
 exits non-zero (the same happens when `MUTATION_SUBSYSTEM` is unset). Record
 the exact error text and exit code from the current `Makefile` when updating
 this section.
+
+---
+
+## Fuzz testing
+
+### Overview
+
+Fuzz testing exercises boundary conditions and malformed inputs to catch
+panics, memory violations, and logic errors before they reach users. The
+workflow runs:
+
+- **Every push/PR**: lightweight 30-60 second runs to catch regressions early
+- **Weekly**: deeper 300-second runs for broader coverage
+
+Each fuzz job targets a specific subsystem (XDR decoder, WASM parser, session
+archive, etc.) and uploads crash artifacts for analysis.
+
+### Fuzz subsystems
+
+| Subsystem | Target package | Fuzz targets | Attribution key |
+|-----------|----------------|--------------|-----------------|
+| XDR decoder | `internal/simulator/` | `FuzzDecodeEnvelope`, `FuzzXDRSafeUnmarshal`, `FuzzDecodeDiagnosticEvent`, `FuzzFootprintDecode` | `fuzz-xdr` |
+| Decoder | `internal/decoder/` | `FuzzDecodeEvents`, `FuzzDecodeDiagnosticEvents`, `FuzzUnmarshalJSON` | `fuzz-decoder` |
+| Trace decoder | `internal/trace/` | `FuzzParseContractEvent`, `FuzzParseEventEnvelope` | `fuzz-trace` |
+| Session parser | `internal/session/` | `FuzzValidateArchivePath`, `FuzzValidateIntegrity`, `FuzzParseRedactionProfile` | `fuzz-session` |
+| WASM parser | `internal/abi/` | `FuzzValidateWasmMagic`, `FuzzExtractCustomSection`, `FuzzAnalyzeWasmSize` | `fuzz-wasm` |
+| Certificate parser | `internal/cmd/` | `FuzzParseCertificate`, `FuzzParseTrustPolicyConfig`, `FuzzParsePEMCertificates` | `fuzz-certificate` |
+| Demangle | `internal/demangle/` | `FuzzSafeDemangleSymbol`, `FuzzSafeDemangleLegacy`, `FuzzSafeDemangleV0`, `FuzzSafeParseLengthPrefixed`, `FuzzSafeParseV0Path`, `FuzzCreateFallbackLabel`, `FuzzSanitizeForDisplay`, `FuzzEscapeForHTML`, `FuzzEscapeForJSON` | `fuzz-demangle` |
+| Deep link URI | `internal/protocolreg/` | `FuzzParseDebugURI` | `fuzz-deeplink` |
+| IPC message | `internal/ipc/` | `FuzzUnmarshalSimulationRequest`, `FuzzUnmarshalSimulationResponse`, `FuzzUnmarshalHandshakeRequest`, `FuzzIPCErrorClassification` | `fuzz-ipc` |
+| Manifest parser | `internal/manifest/` | `FuzzVerifyManifest`, `FuzzCanonicalJSON`, `FuzzManifestHash` | `fuzz-manifest` |
+
+### Interpreting fuzz failures
+
+A fuzz run that produces a **crash** artifact indicates a genuine bug, not
+baseline drift. Distinguish the two:
+
+| Signal | Baseline drift | Genuine bug |
+|--------|----------------|-------------|
+| No crash file uploaded | Expected - fuzzing ran to completion without hitting a panic | Expected - fuzzing ran to completion without hitting a panic |
+| Crash file uploaded with stack trace | Check if the crash stack trace matches a known issue | File a bug with the crash artifact attached |
+| `crash_found=true` in workflow output | Verify the workflow log shows the crash location matches expected behavior | Assign to the subsystem owner (see attribution key above) |
+
+### Attributing fuzz findings to subsystems
+
+When a fuzz run uploads a crash artifact:
+
+1. Download the artifact and examine `output.log` for the panic or error message.
+2. Identify the subsystem from the job name in the workflow:
+   - `fuzz-xdr` → XDR decoder
+   - `fuzz-decoder` → JSON/Event decoder
+   - `fuzz-trace` → Trace parser
+   - `fuzz-session` → Session archive
+   - `fuzz-wasm` → WASM binary parser
+   - `fuzz-certificate` → Certificate/policy parser
+   - `fuzz-demangle` → Symbol demangler
+   - `fuzz-deeplink` → Deep link URI parser
+   - `fuzz-ipc` → IPC protocol
+   - `fuzz-manifest` → Release manifest
+3. Create an issue with label `bug/fuzz` and assign to the subsystem owner.
+4. Attach the crash artifact and summarize the stack trace.
+
+### Minimizing false positives
+
+Fuzz testing uses bounded execution and memory limits to avoid:
+
+- **Timeouts**: Each fuzz target runs with a time limit (`-fuzztime`) and an
+  overall job timeout (`-timeout`).
+- **OOM**: Memory is capped at 512 MB per job.
+- **Noise crashes**: The workflow continues on failure so a single crash doesn't
+  block the entire job. Crashes are flagged and uploaded for triage, but the
+  job log shows `exit 0` unless a crash is detected.
+
+### Running fuzz tests locally
+
+```bash
+# XDR decoder fuzzing (30 seconds)
+go test -fuzz=FuzzDecodeEnvelope -fuzztime=30s -timeout=60s ./internal/simulator/
+
+# WASM parser fuzzing (60 seconds)
+go test -fuzz=FuzzValidateWasmMagic -fuzztime=60s -timeout=120s ./internal/abi/
+
+# Session parser fuzzing (30 seconds)
+go test -fuzz=FuzzValidateArchivePath -fuzztime=30s -timeout=60s ./internal/session/
+```
+
+See [docs/ci-artifacts.md](./ci-artifacts.md) for how to reproduce CI failures
+using downloaded artifacts.
+
+---
 
 Fixtures
 
