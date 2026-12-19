@@ -480,6 +480,7 @@ on `error.code` in the JSON envelope (see
 - [Operator runbook](./operator-runbook.md) — symptom-based RPC/simulator/session remediation
 - [Source mapping troubleshooting](./source-mapping-troubleshooting.md) — source-mapping wizard
 - [Audit signing](./audit-signing.md) — software and PKCS#11 HSM signing
+- [Audit verify policy](./audit-verify-policy.md) — `audit:verify-dir` failure levels and mixed-bundle outcomes
 - [Watch mode](./WATCH_MODE.md) — `--watch` and `--watch-files` symptoms
 - [Session locking](./session-locking.md) — concurrency and revision handling
 - [Session recovery decision](./session-recovery-decision.md) — symptom-to-command decision guide
