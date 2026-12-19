@@ -80,7 +80,79 @@ Because the warning is written to stderr, `--json` output on stdout stays clean 
 
 ---
 
+## Multi-signature threshold failure scenarios
+
+The examples below assume a Unix-like shell, a built `glassbox` binary on `PATH`, and network access to the configured RPC endpoint (or a `GLASSBOX_RPC_TOKEN` value when the endpoint requires authentication). Replace the placeholder hash with the 64-character hexadecimal hash of the transaction under investigation.
+
+### Scenario 1 — threshold not met
+
+A multi-signature account requires more weighted signatures than were supplied, so the authorization entry fails the threshold check.
+
+```sh
+glassbox auth-debug --network testnet --detailed 5c0a1234567890abcdef1234567890abcdef1234567890abcdef1234567890ab
+```
+
+Expected output excerpt (abridged):
+
+```
+Resolved network: testnet
+Authorization trace for transaction 5c0a1234...ef7890ab
+  Status: FAILED
+  Failures: 1
+  Missing signatures: 1
+  - entry 0: threshold not met (weight 1 of required 2)
+```
+
+**Interpretation:** `Missing signatures` is non-zero and the failure names the threshold check. The account's signer weights sum to less than the required threshold for the operation; collect the remaining signatures (or raise the signer weight) and resubmit. Re-run with `--json` to inspect the per-entry `failures` and `missing_signatures` fields.
+
+### Scenario 2 — signer-set mismatch
+
+The transaction was signed by keys that are not part of the account's current signer set (for example, a signer was rotated out after the transaction was built).
+
+```sh
+glassbox auth-debug --network testnet --detailed 5c0a1234567890abcdef1234567890abcdef1234567890abcdef1234567890ab
+```
+
+Expected output excerpt (abridged):
+
+```
+Resolved network: testnet
+Authorization trace for transaction 5c0a1234...ef7890ab
+  Status: FAILED
+  Failures: 1
+  Missing signatures: 0
+  - entry 0: signer not found in account signer set
+```
+
+**Interpretation:** `Missing signatures` is `0` but a failure is still recorded, and the failure identifies a signer that is not in the account's signer set. Confirm the account's current signers on the target network and rebuild/re-sign the transaction with an active signer. If the hash or `--network` is wrong, the trace may also report `no_auth_data`; see the warning above.
+
+---
+
+## Privacy and safe sharing
+
+`auth-debug` output is intended for debugging and may contain sensitive material. Before pasting output into an issue, chat, or ticket, review the following:
+
+| Field | Emitted? | Notes |
+|---|---|---|
+| Transaction hash | Yes | Public on-chain identifier; safe to share. |
+| Network and RPC URL | Yes | The RPC URL may reveal internal endpoints; redact hostnames if private. |
+| Account identifiers (account IDs / contract IDs) | Yes | Public on-chain addresses, but they link activity to an account; redact if the account is sensitive. |
+| Signer keys / public keys | Yes | Public keys are not secrets, but they identify signers; redact when sharing externally. |
+| Signatures | Yes (as part of authorization entries) | Signatures are not private keys, but treat them as sensitive and redact before sharing. |
+| Private keys / seeds | No | Never read or emitted by `auth-debug`. |
+| RPC bearer token (`GLASSBOX_RPC_TOKEN`) | No | Not included in stdout, stderr, or JSON output. |
+
+Guidance for sharing safely:
+
+- Prefer `--json` output when filing issues so reviewers can see the structured trace, then redact account IDs, public keys, signatures, and any private RPC hostnames.
+- Do not paste raw `GLASSBOX_RPC_TOKEN` values or config files containing `rpc_token`.
+- If you only need to confirm a failure category, share the `Status`, `Failures`, and `Missing signatures` summary lines rather than the full trace.
+- Persisted auth sessions (`session.AuthSession`) store the transaction hash, network, and RPC endpoint; treat session files with the same care as command output.
+
+---
+
 ## Session persistence
+=======
 
 An auth-debug run can be recorded as an **auth session** so its inputs and
 outcome can be associated with the parent debug session and replayed or audited

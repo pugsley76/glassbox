@@ -99,7 +99,7 @@ names. This is what it actually enforces:
 |------|-----------|--------|
 | File lives in a valid layer directory | Yes (fail) | Other directories are skipped with a `[WARN]` |
 | Issue/PR reference present | Yes (fail) | Matched by the regex `(?:issue\|pr)(\d+)`, case-insensitive. A missing reference prints `[WARN]` but **counts as a failure** |
-| Unique fixture ID per layer | Yes (fail) | The ID is the filename with **every** extension removed. `foo_issue1.env.json` and `foo_issue1.expected.txt` both become `foo_issue1` and collide |
+| Unique fixture ID per layer | Yes (fail) | The ID is the filename with **every** extension removed. `foo_issue1_env.json` and `foo_issue1_expected.txt` produce distinct IDs; `foo_issue1.env.json` and `foo_issue1.expected.txt` both become `foo_issue1` and collide |
 | `<layer>_` filename prefix | No | Not checked. Use the prefix anyway |
 | `README.md` | Exempt | Ignored in every layer directory |
 
@@ -110,8 +110,10 @@ Things this implies:
 - A fixture with no GitHub number cannot pass the check. Use the number of the
   issue or PR that adds the fixture.
 - Companion files for the same scenario (input plus expected output) need
-  distinct stems, for example `cli_format_yaml_issue230_env.json` and
-  `cli_format_yaml_issue230_expected.txt`.
+  distinct stems. Append a role suffix (`_env`, `_expected`, `_input`) **before
+  the extension** so each stem is unique after extension stripping:
+  `cli_format_yaml_rejected_issue230_env.json` and
+  `cli_format_yaml_rejected_issue230_expected.txt`.
 
 Examples:
 
@@ -119,13 +121,15 @@ Examples:
 |----------|--------|--------|
 | `rpc_gettransaction_notfound_issue150.json` | pass | Layer prefix, slug, `issue150` |
 | `trace_empty_steps_pr319.trace.json` | pass | `pr319` matches; compound extension is fine |
-| `audit_empty_payload_rejected.payload.json` | **fail** | No issue/PR reference |
-| `rpc_sendtransaction_internal_error_pr_offline.json` | **fail** | `pr_offline` has no digits |
-| `cli_format_yaml_rejected_issue230.env.json` + `cli_format_yaml_rejected_issue230.expected.txt` | **fail** | Both reduce to the ID `cli_format_yaml_rejected_issue230` |
-| `gethealth_truncated_missing_status.json` | **fail** | No reference (and no `rpc_` prefix, which is not checked) |
+| `rpc_gethealth_truncated_missing_status_issue1531.json` | pass | Layer prefix, slug, `issue1531` |
+| `cli_format_yaml_rejected_issue230_env.json` + `cli_format_yaml_rejected_issue230_expected.txt` | pass | Distinct stems after extension stripping (`_env` vs `_expected` suffix) |
+| `audit_empty_payload_rejected.payload.json` | **fail** | No issue/PR reference — superseded by `audit_empty_payload_rejected_issue1531.payload.json` |
+| `rpc_sendtransaction_internal_error_pr_offline.json` | **fail** | `pr_offline` has no digits — superseded by `rpc_sendtransaction_internal_error_offline_pr1531.json` |
+| `cli_format_yaml_rejected_issue230.env.json` + `cli_format_yaml_rejected_issue230.expected.txt` | **fail** | Both reduce to the ID `cli_format_yaml_rejected_issue230` — superseded by the `_env` / `_expected` variants above |
+| `gethealth_truncated_missing_status.json` | **fail** | No issue reference and no `rpc_` prefix — superseded by `rpc_gethealth_truncated_missing_status_issue1531.json` |
 
-Every **fail** row is a file that is currently checked in. See
-[Known baseline](#known-baseline).
+The **fail** rows above are legacy files kept for reference; each has a
+conforming replacement. See [Known baseline](#known-baseline).
 
 ### Checking names
 
@@ -142,22 +146,36 @@ then exits 1.
 
 ### Known baseline
 
-On current `main`, `--check-only` exits 1 with `45 check(s) failed.` This
-failure is pre-existing and does not come from any single new fixture. It
-breaks down as:
+After the naming-convention cleanup in issue #1531, `--check-only` should exit
+0 on the **new** conforming files. The legacy non-conforming files remain in
+the repository for reference but are superseded by their `_issue1531`
+replacements:
 
-- 15 fixtures have no issue/PR reference: all 13 `rpc/` RPC-shape fixtures
-  (`gethealth_*`, `getlatestledger_*`, `getledgerentries_*`,
-  `simulatetransaction_*`, `error_object_empty_message.json`),
-  `rpc_sendtransaction_internal_error_pr_offline.json`, and
-  `audit_empty_payload_rejected.payload.json`.
-- 1 duplicate ID: the two `cli_format_yaml_rejected_issue230.*` files.
-- 29 index mismatches. The committed `fixture_index.json` is hand-written and
-  out of sync with the script. It lists 8 of 21 fixtures, uses
-  `fixtures/...` paths where the script emits `test/regression/fixtures/...`,
-  stores Go test function names in `test_name` (the script stores the
-  filename stem), and has no `schema_version`. Regenerating with the script
-  would replace those `test_name` values.
+**Legacy files (non-conforming, superseded)**
+
+| Legacy filename | Problem | Replacement |
+|----------------|---------|-------------|
+| `gethealth_truncated_missing_status.json` | No issue ref, no `rpc_` prefix | `rpc_gethealth_truncated_missing_status_issue1531.json` |
+| `gethealth_malformed_jsonrpc_version.json` | No issue ref, no `rpc_` prefix | `rpc_gethealth_malformed_jsonrpc_version_issue1531.json` |
+| `gethealth_both_result_and_error.json` | No issue ref, no `rpc_` prefix | `rpc_gethealth_both_result_and_error_issue1531.json` |
+| `gethealth_unknown_field_forward_compat.json` | No issue ref, no `rpc_` prefix | `rpc_gethealth_unknown_field_forward_compat_issue1531.json` |
+| `getlatestledger_truncated_zero_sequence.json` | No issue ref, no `rpc_` prefix | `rpc_getlatestledger_truncated_zero_sequence_issue1531.json` |
+| `getlatestledger_unknown_field_forward_compat.json` | No issue ref, no `rpc_` prefix | `rpc_getlatestledger_unknown_field_forward_compat_issue1531.json` |
+| `getledgerentries_truncated_missing_entries.json` | No issue ref, no `rpc_` prefix | `rpc_getledgerentries_truncated_missing_entries_issue1531.json` |
+| `getledgerentries_entry_empty_key.json` | No issue ref, no `rpc_` prefix | `rpc_getledgerentries_entry_empty_key_issue1531.json` |
+| `getledgerentries_entry_empty_xdr.json` | No issue ref, no `rpc_` prefix | `rpc_getledgerentries_entry_empty_xdr_issue1531.json` |
+| `getledgerentries_unknown_field_forward_compat.json` | No issue ref, no `rpc_` prefix | `rpc_getledgerentries_unknown_field_forward_compat_issue1531.json` |
+| `simulatetransaction_truncated_empty_result.json` | No issue ref, no `rpc_` prefix | `rpc_simulatetransaction_truncated_empty_result_issue1531.json` |
+| `simulatetransaction_unknown_field_forward_compat.json` | No issue ref, no `rpc_` prefix | `rpc_simulatetransaction_unknown_field_forward_compat_issue1531.json` |
+| `error_object_empty_message.json` | No issue ref, no `rpc_` prefix | `rpc_error_object_empty_message_issue1531.json` |
+| `rpc_sendtransaction_internal_error_pr_offline.json` | `pr_offline` has no digits | `rpc_sendtransaction_internal_error_offline_pr1531.json` |
+| `audit_empty_payload_rejected.payload.json` | No issue ref | `audit_empty_payload_rejected_issue1531.payload.json` |
+| `cli_format_yaml_rejected_issue230.env.json` | Duplicate ID with `.expected.txt` sibling | `cli_format_yaml_rejected_issue230_env.json` |
+| `cli_format_yaml_rejected_issue230.expected.txt` | Duplicate ID with `.env.json` sibling | `cli_format_yaml_rejected_issue230_expected.txt` |
+
+The `fixture_index.json` has also been regenerated to use
+`test/regression/fixtures/...` relative paths, filename stems as `test_name`,
+and to include all 21 conforming fixtures.
 
 When you add a fixture, compare the failure count before and after your
 change. Your fixture should add no new `[WARN]` or `[FAIL]` lines.

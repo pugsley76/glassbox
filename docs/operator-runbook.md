@@ -500,9 +500,37 @@ glassbox doctor --bundle --bundle-output ./diag-crash.gbdiag
 **When to escalate:** Generate a diagnostics bundle and file an issue with the
 crash signal and stack trace.
 
+### Simulator crash diagnostics
+
+Minimum evidence to capture after a simulator process crash. Assumes a
+Linux/macOS shell, `glassbox` and `glassbox-sim` on `PATH`, and network access
+to the RPC endpoint for live runs (omit `--network`/`<tx-hash>` for offline
+replays).
+
+```sh
+# 1. Exit status and signal (run the failing command, then inspect $?)
+glassbox debug --verbose --network testnet <tx-hash> > debug.out 2> debug.err
+echo "exit=$?"   # 139 = SIGSEGV, 134 = SIGABRT
+
+# 2. Simulator binary version
+glassbox-sim --version
+
+# 3. Environment check (resolved paths)
+glassbox doctor --verbose > doctor.txt 2>&1
+
+# 4. Relevant config (redacted)
+glassbox config show --json | jq '{simulator, request_timeout, network}'
+```
+
+Attach `debug.out`, `debug.err`, `doctor.txt`, the exit status, and the
+`glassbox-sim --version` output to the issue. For full collection steps and
+redaction rules, see
+[incident-collection-runbook.md](./incident-collection-runbook.md).
+
 ---
 
 ## Simulation logic errors
+=======
 
 **Stable error code:** `SIMULATION_LOGIC_ERROR`
 
@@ -813,6 +841,160 @@ For reproducible offline debugging:
 | `SIMULATION_LOGIC_ERROR` | Contract or state issue | Check trace, budget, arguments |
 | `SOURCE_DISCOVERY_FAILED` | Missing source or symbols | Provide `--contract-source` |
 | `ALL_RPC_FAILED` | All endpoints down | Check `glassbox rpc health`, verify `soroban_rpc_urls` config |
+
+## Retry and failover decision table
+
+Glassbox retries transient RPC failures and fails over across configured
+endpoints before surfacing `ALL_RPC_FAILED`. Use the table below to decide
+whether to retry, switch endpoints, or inspect provider health.
+
+**Retry defaults** (`internal/rpc/retry.go`, `DefaultRetryConfig`):
+
+| Setting | Default |
+|---|---|
+| `MaxRetries` | 3 |
+| Initial backoff | 1s |
+| Max backoff | 10s |
+| Jitter | 10% |
+| Retryable HTTP statuses | 408, 429, 500, 502, 503, 504 |
+| Retryable JSON-RPC codes | `-32603`, `-32000`..`-32005` |
+| `Retry-After` header | Honoured when present |
+
+Transient network errors (timeouts, connection resets) are retried. Context
+cancellation and certificate/TLS trust errors are treated as **permanent** and
+are not retried — see
+[Certificate and TLS troubleshooting notes](#certificate-and-tls-troubleshooting-notes).
+
+**Failover behaviour** (`internal/rpc/failover.go`): when the active endpoint
+fails, Glassbox rotates to the next endpoint (`rotateURL`) using health-based
+selection, records each attempt in `endpointAttempts`, and tracks
+`RotateCount` / `PoolDiagnostics`. If every endpoint fails, the command returns
+`AllNodesFailedError` (`ALL_RPC_FAILED`). Endpoint URLs are validated by
+`internal/rpc/validate.go` and `internal/endpoints/endpoints.go`.
+
+| Observed symptom | Action | Command / assumption |
+|---|---|---|
+| Single transient timeout or 5xx, then success | Retry (automatic) | No action; retries are built in |
+| Repeated `RPC_TIMEOUT` on one endpoint | Switch endpoint | `glassbox debug --rpc-url https://other.example.com --network testnet <tx-hash>` (assumes outbound HTTPS 443) |
+| `ALL_RPC_FAILED` with `Provider failover summary` | Inspect provider health | `glassbox rpc health` (assumes configured `soroban_rpc_urls`) |
+| Certificate / TLS trust error | Do **not** retry; fix local trust | See [Certificate and TLS troubleshooting notes](#certificate-and-tls-troubleshooting-notes) |
+| `UNAUTHORIZED` / `RATE_LIMIT_EXCEEDED` | Inspect provider health / credentials | `glassbox config show --json \| jq '.values.rpc_token'` (value is redacted) |
+
+---
+
+## Certificate and TLS troubleshooting notes
+
+Certificate and TLS trust errors are **local** failures: `internal/rpc/retry.go`
+classifies them as permanent, so Glassbox will not retry them and failover will
+not help. Distinguish them from upstream RPC provider failures:
+
+- **Local trust error** — messages mentioning `x509`, `certificate`,
+  `unknown authority`, or `tls:`. Fix the local trust store or CA bundle.
+- **Upstream provider failure** — `RPC_CONNECTION_FAILED`, `RPC_TIMEOUT`, or
+  HTTP 5xx from a reachable endpoint. Follow the
+  [Retry and failover decision table](#retry-and-failover-decision-table).
+
+**Verify the local trust chain** (assumes Linux/macOS with `openssl` and
+`curl`; no credentials required):
+
+```sh
+# Inspect the certificate chain presented by the endpoint
+openssl s_client -connect soroban-testnet.stellar.org:443 -servername soroban-testnet.stellar.org </dev/null 2>/dev/null \
+  | openssl x509 -noout -subject -issuer -dates
+
+# Confirm curl trusts the chain with the system store
+curl -sS -o /dev/null -w "%{http_code}\n" https://soroban-testnet.stellar.org
+```
+
+If `curl` succeeds but Glassbox reports a certificate error, point Glassbox at
+the same CA bundle used by your system (see the certificate guides below).
+
+**Certificate fixtures:** the fuzz corpus under
+`testdata/fuzz/corpus/certificate/` (see its `README.md`) contains sample
+certificates used by the test suite; they are test fixtures only and must not
+be used for real endpoints.
+
+See also the existing certificate guides in this repository rather than
+duplicating their procedures.
+
+---
+
+## Proxy and no-proxy environment behaviour
+
+Glassbox network traffic honours the standard proxy environment variables
+resolved in `internal/cmd/network_helpers.go` and applied to endpoint clients
+in `internal/endpoints/endpoints.go`:
+
+| Variable | Effect |
+|---|---|
+| `HTTPS_PROXY` / `https_proxy` | Proxy for HTTPS RPC traffic |
+| `HTTP_PROXY` / `http_proxy` | Proxy for HTTP traffic |
+| `NO_PROXY` / `no_proxy` | Comma-separated hosts/CIDRs that bypass the proxy |
+
+**Example** (assumes Linux/macOS shell, a corporate proxy at
+`http://proxy.internal:3128`, and no credentials embedded in the URL — supply
+credentials via your proxy agent or `HTTPS_PROXY` userinfo if required):
+
+```sh
+export HTTPS_PROXY="http://proxy.internal:3128"
+export NO_PROXY="localhost,127.0.0.1,.internal"
+glassbox rpc health
+```
+
+To bypass the proxy for a single run:
+
+```sh
+HTTPS_PROXY= NO_PROXY="*" glassbox rpc health
+```
+
+If `glassbox rpc health` fails through the proxy but `curl` succeeds directly,
+check `NO_PROXY` covers the RPC host. Proxy misconfiguration surfaces as
+`RPC_CONNECTION_FAILED`; see
+[RPC connection failures](#rpc-connection-failures).
+
+---
+
+## Disk and cache exhaustion checks
+
+Glassbox caches ledger state and session data on disk. The cache defaults
+(`internal/cache/config.go`) are:
+
+| Setting | Default |
+|---|---|
+| `MaxSizeBytes` | 1 GB |
+| `AutoClean` | enabled |
+| `AutoCleanThreshold` | configured fraction of `MaxSizeBytes` |
+
+Eviction is LRU-based with scored eviction (`internal/cache/cache.go`,
+`internal/cache/eviction.go`). When the cache or disk fills, session and
+snapshot writes can fail or corrupt data — see
+`internal/session/notes.go` and `internal/snapshot/snapshot.go`.
+
+**Inspect cache usage and free space** (assumes Linux/macOS; cache lives under
+`~/.Glassbox`):
+
+```sh
+# Cache directory size
+du -sh ~/.Glassbox
+
+# Free space on the cache filesystem
+df -h ~/.Glassbox
+
+# Largest cache entries
+du -ah ~/.Glassbox | sort -rh | head -n 20
+```
+
+**Safe remediation:**
+
+1. **Free space** — remove stale cache entries or expand the volume; do not
+   delete active session directories.
+2. **Lower the cache ceiling** — set `MaxSizeBytes` in `glassbox.toml` so
+   `AutoClean` triggers earlier.
+3. **Verify sessions and snapshots** — run `glassbox session doctor` and see
+   [session-bookmarking.md](session-bookmarking.md#failure-paths) and
+   [Snapshot corruption](#snapshot-corruption).
+
+---
 
 ## See also
 

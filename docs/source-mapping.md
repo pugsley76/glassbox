@@ -68,7 +68,73 @@ The explain output never contains raw WASM binary data or full source file conte
 | `local_override` | Explicit `--contract-source` path used |
 | `none`           | All stages exhausted; `--skip-source-mapping` or `--contract-source` needed |
 
+## Example: mapped vs. unmapped trace
+
+The pair below shows what a successful mapping looks like compared with a
+failed one. Both examples assume:
+
+- Linux or macOS shell with `glassbox` on `PATH`
+- A local WASM binary at `./contract.wasm`, built with debug symbols
+  (`debug = true` in `[profile.release]`)
+- No network access required — `sourcemap explain --wasm ... --addr ...`
+  resolves DWARF locally and never contacts stellar.expert or GitHub
+
+### Success: full DWARF line-table hit
+
+```bash
+glassbox sourcemap explain --wasm ./contract.wasm --addr 0x1234
+```
+
+Expected output (abridged; field names match `internal/sourcemap/explain.go`):
+
+```
+stage:      full_dwarf
+accepted:   true
+reason:     exact DWARF line-table hit
+location:   src/lib.rs:42
+quality:    full
+confidence: 100
+```
+
+`accepted: true` on `full_dwarf` with `quality: full` and `confidence: 100`
+means the instruction address resolved to an exact source line. No fallback
+stages were consulted.
+
+### Failure: all stages exhausted
+
+The same command against a stripped binary (no `.debug_info`, no
+`.debug_line`, no name section) produces:
+
+```bash
+glassbox sourcemap explain --wasm ./contract.stripped.wasm --addr 0x1234
+```
+
+Expected output:
+
+```
+stage:      none
+accepted:   false
+reason:     all stages exhausted without a resolution
+location:   (unavailable)
+quality:    unknown
+confidence: 0
+```
+
+`stage: none` with `accepted: false` and `confidence: 0` means no source
+location could be produced. Rebuild with `debug = true` (see
+[Compiling with debug symbols](#compiling-with-debug-symbols)) or supply
+[`--contract-source`](#--contract-source-override) /
+[`--source-alias`](#--source-alias-alias-mapping) to resolve the file.
+
+For intermediate outcomes — `partial_dwarf` (`quality: partial`,
+`confidence: 48`), `symbol_heuristic` (`quality: heuristic`,
+`confidence: 28`), and `cargo_manifest` (`quality: heuristic`,
+`confidence: 22`) — see the confidence and stage tables above. For
+symptom-based help, see
+[source-mapping-troubleshooting.md](source-mapping-troubleshooting.md).
+
 ## Automatic Discovery
+=======
 
 When a contract fails, Glassbox attempts to resolve the source location through
 the following pipeline (`explain.go`, `StageBuildManifest` → `StageNone`):

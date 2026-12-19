@@ -1,0 +1,13 @@
+{
+  "_comment": "Reproduces the simulatetransaction forward-compatibility class (tracked in issue #1531): a SimulateTransaction response may include unrecognised Soroban-specific fields from a newer RPC server version. The response must be accepted without error so callers can read the fields they know about. Registered in the naming-convention cleanup batch.",
+  "_failure_class": "simulatetransaction-unknown-field-forward-compat",
+  "_issue": "1531",
+  "_test": "TestRegression_RPC_SimulateTransaction_UnknownField_ForwardCompat",
+  "jsonrpc": "2.0",
+  "result": {
+    "minResourceFee": "1000",
+    "transactionData": "AAAAAA==",
+    "futureSorobanField": "some_future_value"
+  },
+  "id": 1
+}

@@ -1,0 +1,11 @@
+{
+  "_comment": "Reproduces the getledgerentries truncated-response class (tracked in issue #1531): a GetLedgerEntries response that omits the 'entries' array must be detected as truncated rather than interpreted as an empty result set. Registered in the naming-convention cleanup batch.",
+  "_failure_class": "getledgerentries-truncated-missing-entries",
+  "_issue": "1531",
+  "_test": "TestRegression_RPC_GetLedgerEntries_Truncated_MissingEntries",
+  "jsonrpc": "2.0",
+  "result": {
+    "latestLedger": 500
+  },
+  "id": 1
+}

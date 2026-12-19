@@ -160,8 +160,37 @@ wrong but not *which document* explains how to fix it.
 | Simulator binary missing | `simulator binary not found`; `glassbox doctor --fix` suggests building the simulator | [Operator Runbook — Simulator binary not found](./operator-runbook.md#simulator-binary-not-found) |
 | Build artifact missing / invalid WASM | `--wasm: file not found`; `not a valid WASM binary (bad magic bytes)` | [Debug command — Build Artifact Discovery](./debug-command.md#build-artifact-discovery) |
 | Source discovery exhausted | `contract source not found: all discovery stages exhausted` | [Source Mapping Troubleshooting — Step 6](./source-mapping-troubleshooting.md#step-6--registry-and-github-fallback) |
-| Configuration invalid / unreadable | Config file unreadable or invalid (`CONFIG_ERROR`) | [Stable Error Codes — General](./stable-error-codes.md#general) |
+| Configuration invalid / unreadable | Config file unreadable or invalid (`CONFIG_ERROR`) | [Configuration parse errors](#configuration-parse-errors-config_error); [Stable Error Codes — General](./stable-error-codes.md#general) |
 | Watch mode hangs / pending / timeout | Watcher stays pending, network timeout, cancellation | [Watch Mode — Troubleshooting](./WATCH_MODE.md#troubleshooting-watch-mode) |
+
+### Configuration parse errors (`CONFIG_ERROR`)
+
+`CONFIG_ERROR` is raised by `internal/config/parse.go` and
+`internal/config/validate.go` when a config file cannot be read, parsed, or
+validated. Common causes:
+
+- Malformed TOML or JSON syntax (missing `=`, invalid key/value, trailing commas).
+- `schema_version` that is not a non-negative integer or is newer than this binary supports.
+- Out-of-range `request_timeout` or `max_trace_depth`.
+- Invalid `log_level`.
+- A `simulator_path` that is not an absolute path.
+- An empty or non-`http(s)` `rpc_url`.
+- An `invalid network` value.
+
+Diagnose with the existing flags (assumes a locally built `glassbox` binary and
+the config file path you are debugging):
+
+```bash
+glassbox config show --explain                 # show loaded paths and effective values
+glassbox config show --json                    # machine-readable view of the resolved config
+glassbox config migrate --dry-run --path <file> # preview schema migrations without writing
+glassbox doctor --verbose                      # report the failing TOML line
+glassbox validate --docs                       # validate documentation/config fixtures
+```
+
+See [config-show.md](./config-show.md) for the full `glassbox config show`
+reference and [stable-error-codes.md](./stable-error-codes.md#general) for the
+code catalogue.
 
 ---
 
@@ -171,10 +200,39 @@ wrong but not *which document* explains how to fix it.
 |---|---|---|
 | RPC connection failed | `RPC connection failed: dial tcp ...`; all failover endpoints report the same error | [Operator Runbook — RPC connection failures](./operator-runbook.md#rpc-connection-failures) |
 | RPC timeout | Debug run hangs then fails with timeout; `--show-metrics` shows high `rpc_avg_ms`; `request_timeout` config too low | [Operator Runbook — RPC timeouts](./operator-runbook.md#rpc-timeouts) |
-| Transaction not found | `transaction not found` after successful RPC connection | [Operator Runbook — Transaction not found](./operator-runbook.md#transaction-not-found) |
+| Transaction not found | `transaction not found` after successful RPC connection | [Transaction not found](#transaction-not-found); [Operator Runbook — Transaction not found](./operator-runbook.md#transaction-not-found) |
 | Rate limit exceeded | `rate limit exceeded` from RPC; multiple rapid requests fail | [Operator Runbook — Rate limiting](./operator-runbook.md#rate-limiting) |
 | Unauthorized / invalid auth token | `unauthorized` or `missing/invalid auth token` | [Operator Runbook — Authentication errors](./operator-runbook.md#authentication-errors); [RPC bearer token examples](./rpc-token-examples.md) |
 | All RPC endpoints failed | `ALL_RPC_FAILED`; every endpoint in the failover pool is down | [Operator Runbook — RPC connection failures](./operator-runbook.md#rpc-connection-failures) |
+
+### Transaction not found
+
+`TRANSACTION_NOT_FOUND` means the RPC connection succeeded but the hash was not
+found. Distinguish the three usual causes:
+
+1. **Stale or invalid hash.** A transaction hash must be 64 lowercase hex
+   characters; `rpc.ValidateTransactionHash` rejects anything else before the
+   request is sent. Re-copy the hash from the explorer or CLI output.
+2. **Wrong network.** The hash may exist on a different network. Built-in
+   networks are `testnet`, `mainnet`, and `futurenet`; custom networks are
+   resolved from `~/.Glassbox/networks.json` (`internal/config/networks.go`,
+   `internal/cmd/network_helpers.go`). Confirm the `--network` value matches
+   where the transaction was submitted.
+3. **Pruning or archived ledger.** The ledger holding the transaction may have
+   been archived or pruned, surfacing `LEDGER_ARCHIVED` / `LEDGER_NOT_FOUND`
+   (`ErrLedgerArchived`, `ErrLedgerNotFound` in `internal/errors/errors.go`).
+
+Copyable checks (assumes a locally built `glassbox` binary, network access, and
+`GLASSBOX_RPC_TOKEN` set when the endpoint requires authentication):
+
+```bash
+glassbox debug <tx-hash> --network testnet
+glassbox explain <tx-hash> --network mainnet
+```
+
+See [Operator Runbook — Transaction not found](./operator-runbook.md#transaction-not-found)
+and [Operator Runbook — RPC connection failures](./operator-runbook.md#rpc-connection-failures)
+for the full procedures.
 
 ---
 
@@ -182,13 +240,58 @@ wrong but not *which document* explains how to fix it.
 
 | Symptom | What you might see | See |
 |---|---|---|
-| Missing build artifacts | `source discovery: local build directory not found`; `no .wasm files found` | [Source Mapping Troubleshooting — Symptom table](./source-mapping-troubleshooting.md#symptom-table) |
-| Invalid / corrupt WASM | `does not have a valid WASM magic number`; `could not read ... (skipped)` | [Source Mapping Troubleshooting — Symptom table](./source-mapping-troubleshooting.md#symptom-table) |
+| Missing build artifacts | `source discovery: local build directory not found`; `no .wasm files found` | [WASM validation](#wasm-validation); [Source Mapping Troubleshooting — Symptom table](./source-mapping-troubleshooting.md#symptom-table) |
+| Invalid / corrupt WASM | `does not have a valid WASM magic number`; `could not read ... (skipped)` | [WASM validation](#wasm-validation); [Source Mapping Troubleshooting — Symptom table](./source-mapping-troubleshooting.md#symptom-table) |
 | Hash mismatch | `build mismatch: local WASM hash ... does not match on-chain hash ...` | [Source Mapping Troubleshooting — Symptom table](./source-mapping-troubleshooting.md#symptom-table) |
 | DWARF debug info missing | `mapping_quality: heuristic` or `unknown`; WAT shown instead of source | [Source Mapping Troubleshooting — Step 3](./source-mapping-troubleshooting.md#step-3--dwarf-debug-symbols-present) |
 | Wrong source paths | `Location: <path>:L:C` printed with no source excerpt; DWARF resolves to `unknown` | [Source Mapping Troubleshooting — Step 4](./source-mapping-troubleshooting.md#step-4--project-root-and-source-paths) |
 | Stale source alias | `alias: target for "..." must point to an existing directory` | [Source Mapping Troubleshooting — Symptom table](./source-mapping-troubleshooting.md#symptom-table) |
 | Mapping disabled | `skip_source_mapping_env` preflight flag | [Source Mapping Troubleshooting — Symptom table](./source-mapping-troubleshooting.md#symptom-table) |
+| Duplicate symbols / symbol conflicts | Ambiguous symbol resolution; heuristic mapping chosen over DWARF | [Source-map symbol conflicts](#source-map-symbol-conflicts) |
+
+### WASM validation
+
+Two distinct failures share the "invalid WASM" symptom:
+
+- **Bad magic bytes.** A valid module starts with the 8-byte header `\0asm`
+  followed by version `1` (`0x01 0x00 0x00 0x00`). `internal/wasmvalidate/validate.go`
+  and `internal/abi/wasm.go` reject files whose header does not match.
+- **Missing build artifact.** The artifact was never built, or the path points
+  at the wrong location, so no `.wasm` file is found.
+
+Inspect the header and re-run validation (assumes a local Rust/`wasm32` toolchain
+and the artifact path you are debugging):
+
+```bash
+xxd -l 8 <path>.wasm          # or: od -An -tx1 -N8 <path>.wasm
+glassbox validate --build
+glassbox debug <tx-hash> --wasm <path>
+```
+
+See [Debug command — Build Artifact Discovery](./debug-command.md#build-artifact-discovery)
+and [Source Mapping Troubleshooting — Symptom table](./source-mapping-troubleshooting.md#symptom-table)
+for the full procedures.
+
+### Source-map symbol conflicts
+
+Duplicate symbols and incomplete DWARF data degrade source mapping.
+`internal/sourcemap/explain.go` reports the resolution stage used —
+`full_dwarf`, `partial_dwarf`, `symbol_heuristic`, or `local_override` — and
+`internal/dwarf/parser.go` surfaces `ErrNoDebugInfo` / `ErrInvalidWASM` after a
+`wasmvalidate` pre-check. A `symbol_heuristic` or `local_override` stage usually
+means DWARF was missing or ambiguous (duplicate symbols).
+
+Diagnose with the existing flags (assumes a debug build with DWARF, a locally
+built `glassbox` binary, and an accessible source directory):
+
+```bash
+glassbox explain <tx-hash> --network testnet
+glassbox debug <tx-hash> --contract-source <dir>
+```
+
+See [Source Mapping Troubleshooting — Step 3](./source-mapping-troubleshooting.md#step-3--dwarf-debug-symbols-present)
+and [Source Mapping Troubleshooting — Step 4](./source-mapping-troubleshooting.md#step-4--project-root-and-source-paths)
+for the full procedures.
 
 ---
 
@@ -215,6 +318,7 @@ wrong but not *which document* explains how to fix it.
 | Key not found | `signing key "..." not found` | [Audit Signing — Troubleshooting](./audit-signing.md#troubleshooting) |
 | Mechanism not supported (CKM_EDDSA) | `the CKM_EDDSA mechanism is not supported` | [Audit Signing — Troubleshooting](./audit-signing.md#troubleshooting) |
 | Software key wrong format | OpenSSH / SEC1 / RSA key instead of PKCS#8 Ed25519 PEM | [Audit Signing — Software provider input validation](./audit-signing.md#software-provider-input-validation) |
+| Verification fails after a key rotation | `Result: INVALID` with `[FAIL] Signature` when pinning the new key against a log signed by the old key | [Audit Signing — Key rotation](./audit-signing.md#key-rotation) |
 | PKCS#11 validation limitation | `module_load` fails with `C_Initialize is not available` in the current build | [Audit Signing — Limitation in the current build](./audit-signing.md#limitation-in-the-current-build) |
 
 ---
@@ -325,12 +429,14 @@ symptom area; the full catalogue with exit codes is in
 | Area | Code | Meaning |
 |---|---|---|
 | Setup | `SIMULATOR_NOT_FOUND` | Simulator binary absent or not executable |
+| Setup | `CONFIG_ERROR` | Config file unreadable, unparseable, or invalid |
 | Setup | `SOURCE_DISCOVERY_FAILED` | Source mapping unavailable for contract |
 | RPC | `RPC_CONNECTION_FAILED` | Endpoint unreachable |
 | RPC | `RPC_TIMEOUT` | Request timed out |
 | RPC | `ALL_RPC_FAILED` | All failover endpoints failed |
 | RPC | `RPC_ERROR` | RPC server returned a non-200 / error response |
 | RPC | `TRANSACTION_NOT_FOUND` | TX hash not found on the selected network |
+| RPC | `TRANSACTION_NOT_FOUND` | Stale hash, wrong network, or pruned/archived ledger |
 | RPC | `LEDGER_NOT_FOUND` | Ledger sequence unavailable |
 | RPC | `LEDGER_ARCHIVED` | Ledger has been archived |
 | RPC | `RATE_LIMIT_EXCEEDED` | RPC rate limit hit |
@@ -374,6 +480,7 @@ on `error.code` in the JSON envelope (see
 - [Operator runbook](./operator-runbook.md) — symptom-based RPC/simulator/session remediation
 - [Source mapping troubleshooting](./source-mapping-troubleshooting.md) — source-mapping wizard
 - [Audit signing](./audit-signing.md) — software and PKCS#11 HSM signing
+- [Audit verify policy](./audit-verify-policy.md) — `audit:verify-dir` failure levels and mixed-bundle outcomes
 - [Watch mode](./WATCH_MODE.md) — `--watch` and `--watch-files` symptoms
 - [Session locking](./session-locking.md) — concurrency and revision handling
 - [Session recovery decision](./session-recovery-decision.md) — symptom-to-command decision guide

@@ -1,0 +1,12 @@
+{
+  "_comment": "Deterministic offline fixture: sendTransaction returns a JSON-RPC internal error (-32603). Verifies that the error normalizer maps code -32603 to the 'rpc_protocol' category and produces a safe user-facing message that does not echo raw server content. Renamed from rpc_sendtransaction_internal_error_pr_offline.json (pr_offline lacks digits) as part of the naming-convention cleanup in issue #1531.",
+  "_failure_class": "rpc-error-normalization",
+  "_issue": "1531",
+  "_test": "TestRegression_RPC_SendTransaction_InternalError_NormalizedOffline",
+  "jsonrpc": "2.0",
+  "id": 1,
+  "error": {
+    "code": -32603,
+    "message": "Internal error"
+  }
+}

@@ -94,13 +94,20 @@ failures, because they are never compiled into release binaries.
 
 ## How the scan works
 
-1. **CI triggers**: every PR touching dependency files + weekly on Sunday.
-2. **Three parallel jobs** — one per ecosystem — run the appropriate scanner.
-3. Each scanner's output is checked against `license-policy.json`.
-4. Violations print a `[FAIL]` line identifying the package, its license, and
-   the policy rule it violates.
-5. Reports are always uploaded as artifacts (retained 30 days) even on pass.
-6. The `license-gate` job aggregates results; a single failing ecosystem blocks
+1. **CI triggers** (`.github/workflows/license-scan.yml`):
+   - Every PR touching `go.mod`, `go.sum`, `simulator/Cargo.toml`, `simulator/Cargo.lock`, `package.json`, `package-lock.json`, `license-policy.json`, `.cargo/deny.toml`, or `.github/workflows/license-scan.yml`.
+   - Weekly on Sunday at `03:00 UTC`.
+   - Manually via `workflow_dispatch` with optional `ecosystem` input (`go`, `rust`, `node`, or `all`).
+2. **Three parallel jobs** — `scan-go`, `scan-rust`, and `scan-node` — run the appropriate scanner on `ubuntu-latest`.
+   - `scan-go` and `scan-node` invoke `bash scripts/check-licenses.sh --go` / `--node` against `license-policy.json`.
+   - `scan-rust` invokes `cargo deny` with `--manifest-path simulator/Cargo.toml --config .cargo/deny.toml` for `check licenses`, `check advisories`, and `check bans sources`. Failures in `licenses` or `advisories` fail the job; `bans`/`sources` output is still captured in `rust-deny-bans.txt` and uploaded.
+3. Violations print a `[FAIL]` line identifying the package, its license, and
+   the policy rule it violates (`VIOLATION:` for disallowed licenses, `AMBIGUOUS:` for ambiguous licenses, `UNKNOWN:` for unrecognized identifiers).
+4. Reports are always uploaded as artifacts (retained 30 days) even on pass:
+   - `go-license-report-<run-id>` (`license-reports/` including `go-licenses.csv`, `go-violations.txt`, `summary.txt`)
+   - `rust-license-report-<run-id>` (`license-reports/rust-deny-licenses.txt`, `rust-deny-advisories.txt`, `rust-deny-bans.txt`)
+   - `node-license-report-<run-id>` (`license-reports/node-licenses.json`; violations are also posted to the job summary from `node-violations.txt`)
+5. The `license-gate` job aggregates results; a single failing ecosystem blocks
    merge when branch protection requires this check.
 
 Example output for a disallowed license (the failure path that blocks merge):
@@ -118,6 +125,102 @@ A clean scan reports no violations:
 === Go Dependencies ===
   Go: 3 packages scanned, 0 violation(s), 0 warning(s)
   [PASS] Go license policy satisfied
+```
+
+## Responding to a license-scan finding on a PR
+
+When `license-gate` fails on your pull request, remediate findings in the
+following order before requesting re-review:
+
+### 1. Identify the failing ecosystem and finding type
+
+Open the failing `scan-go`, `scan-rust`, or `scan-node` job summary or download
+its artifact (`*-license-report-<run-id>`). Classify each entry:
+
+| Finding | Script / CI behavior | First action |
+|---------|----------------------|--------------|
+| `VIOLATION:` (disallowed license) | Fails `check-licenses.sh` (`exit 1`) and `license-gate` | Trace why the dependency entered the graph and replace or remove it |
+| `AMBIGUOUS:` (ambiguous license) | Fails `check-licenses.sh` (`exit 1`) and `license-gate` | Replace if possible; otherwise request manual review and a time-limited exception |
+| `UNKNOWN:` (unparsed SPDX ID) | Warning only in Go/Node (`check-licenses.sh` still exits `0`); fails Rust `cargo-deny` below `confidence-threshold = 0.8` | Verify the upstream `LICENSE` file and record a false positive if the actual license is allowed |
+| RustSec advisory / yanked crate | Fails `scan-rust` (`cargo deny check advisories`) | Upgrade the affected crate or its parent; add a 90-day exception only if no upstream fix exists |
+
+### 2. Trace why the dependency is in the graph
+
+Run the ecosystem-native reverse-dependency lookup from the repository root
+(no credentials required; offline once dependencies are downloaded locally):
+
+```bash
+# Go (requires go on PATH and populated module cache)
+go mod why -m github.com/example/offending-module
+
+# Rust (requires cargo on PATH and simulator/Cargo.lock)
+cargo tree --manifest-path simulator/Cargo.toml -i offending-crate
+
+# Node (requires npm on PATH and node_modules installed via `npm ci --prefer-offline`)
+npm explain offending-package
+```
+
+### 3. Apply the preferred remediation
+
+1. **Remove, replace, or upgrade (preferred):**
+   - Swap a newly added direct dependency for an alternative under an allowed
+     SPDX license (Apache-2.0, MIT, BSD, ISC, etc.).
+   - If the finding is transitive, upgrade the parent dependency or disable
+     unused Cargo features that pull in the offending crate, then regenerate
+     lockfiles (`go mod tidy`, `cargo update`, or `npm install`).
+2. **Document a false positive (only when the upstream `LICENSE` is actually allowed):**
+   - Add an entry to `false_positive_policy.entries` in `license-policy.json`
+     (see [Documenting false positives](#documenting-false-positives)).
+   - For Rust crates where `cargo-deny` cannot infer the license with
+     `confidence-threshold = 0.8`, add a crate-specific entry under
+     `[licenses].exceptions` in `.cargo/deny.toml` rather than lowering
+     `confidence-threshold` globally, and mirror it in `license-policy.json`.
+3. **Add a time-limited exception (last resort):**
+   - Follow [Adding an exception](#adding-an-exception) and obtain owner
+     approval.
+   - For Rust findings, update **both** `.cargo/deny.toml` and
+     `license-policy.json` so `cargo-deny` and cross-ecosystem auditing stay in
+     sync.
+
+### 4. Re-verify locally before pushing
+
+#### Example: Reproducing a Go or Node finding locally
+
+Assumptions: Linux or macOS shell with `bash` and `python3` installed, plus
+`go-licenses` (Go) or `license-checker` + `node_modules/` (Node) on `PATH`.
+No network access is required once tools and dependencies are installed
+(`AUTO_INSTALL=1` requires network access to install missing scanners).
+
+```bash
+# Scan only Go dependencies and inspect the violation file
+bash scripts/check-licenses.sh --go
+cat license-reports/go-violations.txt
+
+# Or scan only Node production dependencies (run `npm ci --prefer-offline` first)
+bash scripts/check-licenses.sh --node
+cat license-reports/node-violations.txt
+```
+
+> **Note:** If a scanner binary (`go-licenses`, `cargo-deny`, or
+> `license-checker`) is not installed and `AUTO_INSTALL=1` is not set,
+> `scripts/check-licenses.sh` logs `[SKIP] <tool> not installed` and exits `0`.
+> Confirm the output prints `[PASS]` rather than `[SKIP]` before assuming a
+> local check passed.
+
+#### Example: Reproducing a Rust `cargo-deny` finding locally
+
+Assumptions: Rust toolchain matching `rust-toolchain.toml` (`1.86.0` in CI) and
+`cargo-deny` installed (`cargo install cargo-deny --locked`). The first run of
+`check advisories` requires network access to clone the RustSec advisory DB
+into `~/.cargo/advisory-db`; subsequent runs can pass `--offline` if cached.
+
+```bash
+# Mirrors the two blocking checks in .github/workflows/license-scan.yml
+cargo deny --manifest-path simulator/Cargo.toml --config .cargo/deny.toml check licenses
+cargo deny --manifest-path simulator/Cargo.toml --config .cargo/deny.toml check advisories
+
+# Non-blocking audit check (also logged in CI as rust-deny-bans.txt)
+cargo deny --manifest-path simulator/Cargo.toml --config .cargo/deny.toml check bans sources
 ```
 
 ## Adding an exception
@@ -202,10 +305,19 @@ Instead, add an entry under `false_positive_policy.entries` in
 }
 ```
 
-The `check-licenses.sh` script reads this list and downgrades matching
-`UNKNOWN` findings to warnings with a reference to the evidence URL.
+The `check-licenses.sh` script currently emits warnings (not failures) for
+`UNKNOWN` Go and Node licenses, while `license-policy.json`'s
+`false_positive_policy.entries` records the verified SPDX license and upstream
+evidence URL for reviewers and future policy audits. For Rust crates where
+`cargo-deny` fails license detection, also add a crate-specific entry under
+`[licenses].exceptions` in `.cargo/deny.toml`.
 
 ## Running scans locally
+
+Assumptions: `bash` and `python3` on `PATH`, plus the ecosystem scanner(s)
+listed in [Tool versions](#tool-versions). Override `REPORT_DIR` (default:
+`license-reports`) or `POLICY_FILE` (default: `license-policy.json`) if needed.
+`AUTO_INSTALL=1` requires network access.
 
 ```bash
 # All ecosystems
@@ -235,3 +347,10 @@ These tools are installed at their latest version in CI because they are
 scanning tools rather than build inputs. Pinning them separately from the
 project dependencies avoids false breakage when the scanner itself receives
 updates.
+
+## Related documentation
+
+- [CI Artifacts Guide](./ci-artifacts.md) — downloading CI scan reports and SBOM diffs
+- [Vulnerability Scanner](./vulnerability-scanner.md) — SBOM vulnerability scanning thresholds and exceptions
+- [Local CI Replication](./local-ci-replication.md) — running CI workflow families locally
+- [Navigation Map](./navigation-map.md) — full documentation index

@@ -30,6 +30,61 @@ and `--source-alias` before any simulation runs.
 | preflight `source_map_cache_dir` error | **Bad cache directory** | `preflight.go` | Unset `GLASSBOX_SOURCE_MAP_CACHE` or point it at a writable directory |
 | preflight `wasm_structural` / `wasm_policy` | **Corrupt or oversized WASM** | `preflight.go` + `wasmvalidate` | Rebuild the contract; check module size limits |
 
+## Source-discovery stage names
+
+When discovery fails or falls back, the reported stage name identifies which
+link in the chain stopped. Stage names come from `internal/sourcemap/explain.go`
+and `internal/sourcemap/discovery.go`. For the full discovery order and flag
+reference, see [source-mapping.md](source-mapping.md).
+
+| Stage name | Where it runs | What it means | Next step |
+|------------|---------------|---------------|-----------|
+| `input_guard` | `fallback.go` | The WASM input is nil or too small to map | Make sure the full binary was uploaded or fetched |
+| `build_manifest` | `discovery.go` | The local build directory or manifest lookup found no usable artifact | Build the contract or pass `--contract-source` |
+| `cache` | `discovery.go` | The source-map cache lookup missed or was unusable | Check `GLASSBOX_SOURCE_MAP_CACHE`; see the `source_map_cache_dir` row above |
+| `registry` | `discovery.go` | The on-chain registry lookup returned no source | Verify the contract on stellar.expert |
+| `github` | `discovery.go` | The GitHub retriever found no matching source | Check `external_source_map` in `.glassbox.toml` and network access |
+| `local_override` | `discovery.go` | An explicit `--contract-source` or `--source-alias` path did not resolve | Fix the override path; see the flag-validation rows above |
+| `full_dwarf` | `fallback.go` | Full DWARF debug info was available and used | No action needed |
+| `partial_dwarf` | `fallback.go` | Only partial debug info was present (for example `.debug_info` stripped) | Keep DWARF in the release profile (`debug = true`) |
+| `symbol_heuristic` | `fallback.go` | Paths were inferred from symbols | Keep DWARF, then treat reported paths as approximate |
+| `cargo_manifest` | `fallback.go` | Paths were inferred from `Cargo.toml` | Keep DWARF, then treat reported paths as approximate |
+| `none` | `fallback.go` | No mapping was possible; WAT is shown instead of source | Same as `symbol_heuristic` |
+
+### Example: a failed discovery stage
+
+```sh
+# Requires a built contract and a transaction hash; no network needed for --dry-run
+glassbox debug --dry-run --network testnet <tx-hash>
+```
+
+A failed local lookup reports the stage that stopped, for example:
+
+```
+source discovery: stage build_manifest failed: local build directory not found
+  Fix: build the contract so that target/wasm32-unknown-unknown/release/ exists, or pass --contract-source
+```
+
+Check the `build_manifest` row above, then re-run `--dry-run` to confirm the
+stage advances.
+
+### Example: a degraded fallback stage
+
+```sh
+# Requires a transaction hash and a local WASM without DWARF sections
+glassbox debug --wasm ./contract.wasm <tx-hash>
+```
+
+A degraded result reports the fallback stage that produced the mapping, for
+example:
+
+```
+source mapping: stage symbol_heuristic (quality: heuristic)
+```
+
+Check the `symbol_heuristic` row above and rebuild with `debug = true` to reach
+`full_dwarf`.
+
 ## Notes
 
 - These checks do not depend on a toolchain. Discovery hashes `.wasm`

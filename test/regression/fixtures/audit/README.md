@@ -5,6 +5,9 @@ regression tests.
 
 ## File naming
 
+Follow the repository-wide convention defined in
+[`test/regression/FIXTURES.md`](../../FIXTURES.md):
+
 ```
 audit_<scenario-slug>_<issue-or-pr-slug>.payload.json    # unsigned payload
 audit_<scenario-slug>_<issue-or-pr-slug>.signed.json     # signed audit log
@@ -13,8 +16,8 @@ testonly_<key-type>.pub.pem                              # test-only public key
 ```
 
 Examples:
-- `audit_empty_payload_rejected.payload.json`
-- `audit_canonical_hash_deterministic.payload.json`
+- `audit_empty_payload_rejected_issue1531.payload.json`
+- `audit_canonical_hash_deterministic_issue99.payload.json`
 - `testonly_ed25519.key.pem`
 
 ## Rules
@@ -24,9 +27,9 @@ Examples:
    production audit logs.
 
 2. **Empty payload test**: the canonical empty-payload fixture is
-   `audit_empty_payload_rejected.payload.json`.  It contains `{}` (a valid
-   but semantically empty JSON object).  A completely blank string is tested
-   in-memory and does not need a file fixture.
+   `audit_empty_payload_rejected_issue1531.payload.json`.  It contains `{}` (a
+   valid but semantically empty JSON object).  A completely blank string is
+   tested in-memory and does not need a file fixture.
 
 3. **Signed log stubs** contain synthetic (all-zero) signature bytes and are
    used only to verify structural parsing, not cryptographic correctness.
@@ -36,6 +39,11 @@ Examples:
    ```json
    { "_regenerate": "glassbox audit:sign --payload-file <path> --software-private-key testonly_ed25519.key.pem" }
    ```
+
+5. **Issue reference required**: every fixture filename must contain `issue<N>`
+   or `pr<N>` (digits only, no separator) to pass
+   `scripts/index_regression_fixtures.sh --check-only`.  Key files (`testonly_*`)
+   are exempt from this rule.
 
 ## Canonical test payload
 

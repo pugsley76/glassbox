@@ -1,0 +1,9 @@
+{
+  "_comment": "Reproduces the simulatetransaction empty-result class (tracked in issue #1531): a SimulateTransaction response whose 'result' is an empty object must be detected as a truncated response and surfaced as a diagnostic error, not silently returned as a zero-value struct. Registered in the naming-convention cleanup batch.",
+  "_failure_class": "simulatetransaction-truncated-empty-result",
+  "_issue": "1531",
+  "_test": "TestRegression_RPC_SimulateTransaction_Truncated_EmptyResult",
+  "jsonrpc": "2.0",
+  "result": {},
+  "id": 1
+}

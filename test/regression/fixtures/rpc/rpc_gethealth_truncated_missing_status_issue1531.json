@@ -1,0 +1,11 @@
+{
+  "_comment": "Reproduces the gethealth truncated-response class (tracked in issue #1531): a GetHealth response that omits the 'status' field must be detected as a truncated/malformed response rather than treated as healthy. Registered in the naming-convention cleanup batch.",
+  "_failure_class": "gethealth-truncated-missing-status",
+  "_issue": "1531",
+  "_test": "TestRegression_RPC_GetHealth_Truncated_MissingStatus",
+  "jsonrpc": "2.0",
+  "result": {
+    "latestLedger": 1000
+  },
+  "id": 1
+}

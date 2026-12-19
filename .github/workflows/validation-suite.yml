@@ -1,3 +1,26 @@
+# Copyright 2026 Glassbox Users
+# SPDX-License-Identifier: Apache-2.0
+#
+# validation-suite.yml
+#
+# Scheduled validation suite. Role: NOT a PR gate — runs quarterly
+# (Jan/Apr/Jul/Oct, 1st at 00:00 UTC) and on manual workflow_dispatch.
+#
+# WHAT IT DOES
+# ────────────
+# Builds ./cmd/glassbox and the npm artifacts on ubuntu-latest and
+# windows-latest, then runs scripts/run-validation-suite.sh against the
+# built binary. docs/validation-suite.md is the governing doc: journeys
+# covered, fixture rules, and reporting format.
+#
+# FAILURE POLICY
+# ──────────────
+# The run step ends with `|| true`, so the job stays green even when a
+# journey fails — the uploaded artifact is the source of truth:
+# ci-artifacts/validation/summary.json and report.md map failures to the
+# broken stage. Artifacts upload as validation-<os>-<run_id>, retained 30
+# days, and are redacted by scripts/redact-logs.sh inside the runner.
+
 name: Validation Suite
 
 on:

@@ -1,0 +1,39 @@
+# 1128: README — command outcomes, doc-type labels, and contributor navigation
+
+category = "cli"
+pr = 1128
+summary = "Improve README.md with command outcomes, doc-type labels, and contributor navigation"
+details = """
+Four targeted README.md improvements, all documentation-only (no CLI flags, Go
+APIs, or schemas changed):
+
+1. **Command outcome callouts** — `glassbox version` / `glassbox doctor` now
+   show the expected success output and explain the [FAIL] / [FAIL*] distinction,
+   with a pointer to the doctor symptom-to-check mapping in
+   docs/troubleshooting-index.md. `glassbox init` shows the expected success
+   output and the CONFIG_ERROR setup-failure message emitted when Glassbox.toml
+   already exists. The Getting Started build/test steps (make rust-build,
+   go test ./..., make rust-test) include outcome tables and a note on
+   attributing pre-existing failures.
+
+2. **Docs section quick-start path** — A four-step "New here?" path appears at
+   the top of the Documentation section so first-time readers can reach a
+   working debug session without scanning all 35 entries. A bridging sentence
+   explains that entries below are grouped by area and labelled by type.
+
+3. **Document-type labels** — The flat 35-entry docs list is reorganised into
+   eight named subsections (Navigation, Session, Source mapping / replay, Audit,
+   Tracing, Automation, Security / telemetry, ADRs). Every entry now carries a
+   parenthetical type label: Reference, Runbook, ADR, Guide, or Example.
+   Six ADR entries are surfaced directly, with a link to the full ADR index.
+
+4. **Codebase navigation table** — A new "Codebase navigation" subsection in
+   How to Contribute maps each language boundary (Go CLI, Rust simulator,
+   TypeScript, docs/ADRs, utility binaries) to its root directory, language
+   version, build command, and test command. A "Where to start" bullet list
+   covers the five most common change types.
+"""
+breaking = false
+migration_note = ""
+affects = ["cli-flags"]
+compatibility = "stable"

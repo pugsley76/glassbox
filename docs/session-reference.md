@@ -34,6 +34,43 @@ Available subcommands:
 
 ---
 
+## Quick reference
+
+Compare the core session lifecycle actions at a glance. All examples assume a
+local session store at `~/.glassbox` (override with `--root` where supported),
+no network access, and no credentials unless noted. Flags listed are the most
+commonly used; see each subcommand section below for the full set.
+
+| Action | Command form | Key flags | Copyable example |
+|---|---|---|---|
+| Save | `glassbox session save [flags]` | `--id`, `--name`, `--pin-endpoint`, `--force`, `--plan` | `glassbox session save --name payroll-bug` |
+| Resume | `glassbox session resume <id-or-name> [flags]` (alias: `load`) | `--read-only` | `glassbox session resume abc123` |
+| List | `glassbox session list` | _(none)_ | `glassbox session list` |
+| Recover | `glassbox session recover` | _(none)_ | `glassbox session recover` |
+| Import | `glassbox session import <archive.gbx> [flags]` | `--on-conflict`, `--preview` | `glassbox session import ./shared-session.gbx --preview` |
+| Delete | `glassbox session delete <id-or-name>` | _(none)_ | `glassbox session delete abc123` |
+
+Notes:
+
+- `save` requires an active session created by `glassbox debug <tx-hash>`.
+- `resume` / `load` on a session ID restores a saved session; `load` with a
+  `.gbx` path loads an archive as the active in-memory session (see
+  [`session load` (archive)](#session-load-archive)).
+- `import` persists a `.gbx` archive into the local store and resolves ID
+  conflicts; `--on-conflict` accepts `fail` (default), `rename`, `merge`, or
+  `replace`.
+- `recover` reads the crash checkpoint at `~/.glassbox/active_session.json` and
+  exits `0` when no checkpoint exists.
+- `delete` cannot be undone; list sessions first to find the ID.
+- `--output`, `--redact`, and `--secret-scan-mode` belong to
+  `glassbox session share` (archive export), not to the actions above.
+
+For related procedures see [Session locking](./session-locking.md),
+[Session bookmarking](./session-bookmarking.md), and
+[Session portability](./session-portability.md).
+
+---
+
 ## Global session flags
 
 These persistent flags apply to every subcommand that opens the session store:

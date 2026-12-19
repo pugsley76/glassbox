@@ -1,0 +1,11 @@
+{
+  "_comment": "Reproduces the getlatestledger zero-sequence class (tracked in issue #1531): a GetLatestLedger response with sequence 0 must be treated as a truncated/unavailable response rather than a valid ledger at sequence 0. Registered in the naming-convention cleanup batch.",
+  "_failure_class": "getlatestledger-truncated-zero-sequence",
+  "_issue": "1531",
+  "_test": "TestRegression_RPC_GetLatestLedger_Truncated_ZeroSequence",
+  "jsonrpc": "2.0",
+  "result": {
+    "sequence": 0
+  },
+  "id": 1
+}

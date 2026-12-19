@@ -90,6 +90,74 @@ complete field list.
 
 ---
 
+## Portability boundaries: residual secrets and host paths
+
+Redaction is best-effort, not a guarantee. The archive writer in
+[`internal/session/archive.go`](../internal/session/archive.go) packages
+`session.json`, `annotations.json`, and `manifest.json` as-is after the
+redaction pass, and the schema in
+[`internal/session/schema.go`](../internal/session/schema.go) keeps several
+free-form fields that are not inspected by the redactor. Before sharing a
+`.gbx` outside your team, treat the archive as potentially sensitive and
+inspect it.
+
+What can still survive a `full` (default) redaction pass:
+
+| Source | Why it can remain | Where to look |
+|--------|-------------------|---------------|
+| `annotations.json` | Free-text notes are exported verbatim; the redactor does not scan prose | `annotations.json` |
+| `name` and `tags` | User-supplied strings; not pattern-matched | `session.json` |
+| `provenance_json` | Append-only event log; entries may embed host paths or URLs from earlier runs | `session.json` |
+| `sim_request_json` / `sim_response_json` | Simulator I/O is portable and exported as recorded | `session.json` |
+| `pinned_endpoint`, `horizon_url`, `env_fingerprint` | Host-local configuration; removed only when the redaction profile covers `env_metadata` | `session.json`, `manifest.json` |
+| `manifest.json` | Records the redaction report and archive metadata, including the exporting host's tool versions | `manifest.json` |
+
+Machine-specific paths commonly appear as absolute paths to the session data
+directory (`.Glassbox` under the exporting user's home — see
+[Session data directory and overrides](#session-data-directory-and-overrides)),
+lock files, or viewer state directories. Locking behavior and lock file
+locations are described in [Session locking](./session-locking.md); integrity
+problems found after import are covered in
+[Session doctor examples](./session-doctor-examples.md).
+
+### Example: inspect an archive before sharing
+
+Assumes Linux or macOS with `bash`, plus `unzip` and `grep` on `PATH`. No
+network access or credentials are required; the archive is only read.
+
+```bash
+# List the archive members without extracting
+unzip -l payroll-bug.gbx
+
+# Print session.json, annotations.json, and manifest.json to stdout
+unzip -p payroll-bug.gbx session.json
+unzip -p payroll-bug.gbx annotations.json
+unzip -p payroll-bug.gbx manifest.json
+
+# Flag likely host-specific paths and secret-shaped strings
+unzip -p payroll-bug.gbx | grep -nE '(/home/|/Users/|C:\\\\|\.Glassbox|GLASSBOX_RPC_TOKEN|secret|password|Bearer )'
+```
+
+Any match is a prompt to review the field, not proof of a leak: `tx_hash` and
+XDR payloads are expected to be long opaque strings. If a match is a real
+secret, re-export with `--redact strict` or remove the note from
+`annotations.json` before sharing.
+
+### Example: inspect an archive on Windows
+
+Assumes Windows 10+ with PowerShell 5.1 or later. `Expand-Archive` writes to a
+temporary directory; delete it afterwards.
+
+```powershell
+$tmp = Join-Path $env:TEMP "gbx-inspect"
+Expand-Archive -Path .\payroll-bug.gbx -DestinationPath $tmp -Force
+Get-ChildItem $tmp
+Select-String -Path (Join-Path $tmp "*.json") -Pattern '/home/|/Users/|C:\\|\.Glassbox|GLASSBOX_RPC_TOKEN|secret|password|Bearer '
+Remove-Item -Recurse -Force $tmp
+```
+
+---
+
 ## Schema version compatibility
 
 The archive's `meta.json` records `schema_version` and `archive_version`.

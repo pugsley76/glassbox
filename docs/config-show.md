@@ -101,3 +101,63 @@ glassbox config show --explain --json \
 
 The environment bindings and their supported variable names are documented in
 [Environment Variables](environment-variables.md).
+
+## Migrating Legacy Settings to TOML
+
+Legacy configuration files (for example `~/.Glassbox.toml` or `.Glassbox.toml`)
+can be migrated to the supported TOML layout with the `config migrate` command.
+The migration logic lives in `internal/cmd/config_migrate.go`, and the supported
+keys and value checks are defined in `internal/config/validate.go`.
+
+Assumptions for the walkthrough below:
+
+- The `glassbox` binary is built locally and available on your `PATH`
+  (`go build ./cmd/glassbox` from the repository root).
+- The legacy file is at `~/.Glassbox.toml` and the target is
+  `~/.glassbox/config.toml`. Adjust the paths for your operating system and
+  shell.
+- No credentials or secrets are printed; keep any sensitive values in
+  environment variables rather than committing them to a config file.
+
+1. Inspect the current effective configuration and its sources:
+
+   ```bash
+   glassbox config show --json \
+     | jq '{source_file, values: (.values | keys)}'
+   ```
+
+2. Preview the migration without writing anything:
+
+   ```bash
+   glassbox config migrate --dry-run
+   ```
+
+   The dry run reports which legacy keys map to supported TOML keys and flags
+   any keys that are not recognized by `internal/config/validate.go`.
+
+3. Run the migration. A backup of the existing target file is written before
+   changes are applied:
+
+   ```bash
+   glassbox config migrate
+   ```
+
+   Keep the generated backup until you have verified the new file.
+
+4. Validate the migrated file and confirm the effective values:
+
+   ```bash
+   glassbox config validate
+   glassbox config show --json \
+     | jq '{source_file, values: (.values | keys)}'
+   ```
+
+5. Once the output matches expectations, remove the legacy file and the backup:
+
+   ```bash
+   rm ~/.Glassbox.toml ~/.glassbox/config.toml.bak
+   ```
+
+If `config validate` reports an unsupported key, check the key against
+`internal/config/validate.go`, correct it in the TOML file, and re-run
+`glassbox config validate` before deleting the backup.

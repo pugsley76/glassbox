@@ -1,0 +1,15 @@
+{
+  "_comment": "Reproduces the gethealth ambiguous-response class (tracked in issue #1531): a GetHealth response that sets both 'result' and 'error' simultaneously must be treated as an error, not as a success. JSON-RPC 2.0 requires exactly one of result or error per response object. Registered in the naming-convention cleanup batch.",
+  "_failure_class": "gethealth-both-result-and-error",
+  "_issue": "1531",
+  "_test": "TestRegression_RPC_GetHealth_BothResultAndError",
+  "jsonrpc": "2.0",
+  "result": {
+    "status": "healthy"
+  },
+  "error": {
+    "code": -32603,
+    "message": "Internal error"
+  },
+  "id": 1
+}

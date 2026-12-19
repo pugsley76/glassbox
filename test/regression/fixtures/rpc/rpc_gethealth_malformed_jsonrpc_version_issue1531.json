@@ -1,0 +1,11 @@
+{
+  "_comment": "Reproduces the gethealth malformed-jsonrpc-version class (tracked in issue #1531): a GetHealth response with 'jsonrpc': '1.0' instead of '2.0' must be rejected with a protocol-version error, not silently parsed. Registered in the naming-convention cleanup batch.",
+  "_failure_class": "gethealth-malformed-jsonrpc-version",
+  "_issue": "1531",
+  "_test": "TestRegression_RPC_GetHealth_Malformed_JsonRPCVersion",
+  "jsonrpc": "1.0",
+  "result": {
+    "status": "healthy"
+  },
+  "id": 1
+}

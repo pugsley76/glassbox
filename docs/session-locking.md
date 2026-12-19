@@ -229,6 +229,88 @@ symptom-to-command reference.
 
 ---
 
+## Worked examples
+
+### Example: recovering from a stale lock
+
+Assumptions: a local `glassbox` binary on `PATH`, a Linux or macOS shell, and
+no network access required. Replace `<session-id>` with the session reported by
+the `SESSION_LOCK_HELD` error.
+
+1. Confirm the lock is stale before touching anything:
+
+```bash
+glassbox session lock:status <session-id>
+```
+
+Expected output (the holder PID is no longer running):
+
+```
+Session "abc123": locked
+  PID              : 18432
+  Hostname         : worker-01
+  Acquired at      : 2026-06-15T14:02:30Z
+  Glassbox version : 1.4.0
+  Status           : STALE (process 18432 is no longer running)
+
+Hint: run 'glassbox session recover' to remove the stale lock.
+```
+
+2. Remove the stale lock and restore the session:
+
+```bash
+glassbox session recover <session-id>
+```
+
+Expected output:
+
+```
+Removed stale lock for session "abc123"
+Session "abc123" recovered
+```
+
+If `lock:status` reports `LIVE`, do not run `session recover`; wait for the
+holder to finish and retry the save instead.
+
+### Example: resolving a concurrent-writer conflict
+
+Assumptions: two Glassbox processes loaded revision 2 of the same session; the
+second process saved first, so the on-disk revision is now 3.
+
+The lagging writer's save fails with:
+
+```
+Error: SESSION_WRITE_CONFLICT: session "abc123" write conflict: expected revision 2 but disk has revision 3
+Hint:  Run 'glassbox session resume abc123' to reload the latest version and re-apply
+       your changes, or re-run with --force to overwrite it.
+```
+
+Choose one recovery path:
+
+```bash
+# Preferred: reload the newest revision (read-only) and re-apply your changes
+glassbox session resume abc123
+
+# Destructive: discard the concurrent revision and overwrite it
+glassbox session save --force
+```
+
+`session resume` never acquires the advisory lock; `session save --force`
+still holds the lock and bypasses only the optimistic revision check.
+
+---
+
+## Related guides
+
+- [Session doctor examples](session-doctor-examples.md) — `session doctor`
+  output and stale-lock cleanup checks.
+- [Session portability](session-portability.md) — moving sessions between
+  machines and databases, including network-filesystem caveats.
+- [Session recovery guidance](session-recovery-decision.md) — full
+  symptom-to-command reference.
+
+---
+
 ## Implementation reference
 
 | Symbol | File | Description |

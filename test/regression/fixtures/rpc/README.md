@@ -5,14 +5,21 @@ regression tests.  No live network calls are made when these fixtures are used.
 
 ## File naming
 
+Follow the repository-wide convention defined in
+[`test/regression/FIXTURES.md`](../../FIXTURES.md):
+
 ```
-<layer>_<issue-or-pr-slug>_<variant>.json
+<layer>_<scenario-slug>_<issue-or-pr-slug>.json
 ```
 
+The `<layer>` prefix must be `rpc`.  The `<issue-or-pr-slug>` must end in
+digits with no separator (`issue150`, `pr319`, not `issue-150` or `pr_offline`).
+
 Examples:
-- `gettransaction_success_minimal.json`
-- `gettransaction_notfound_empty_result.json`
-- `getledgerentries_missing_footprint.json`
+- `rpc_gettransaction_notfound_issue150.json`
+- `rpc_gethealth_truncated_missing_status_issue1531.json`
+- `rpc_getledgerentries_entry_empty_xdr_issue1531.json`
+- `rpc_sendtransaction_internal_error_offline_pr1531.json`
 
 ## Format
 

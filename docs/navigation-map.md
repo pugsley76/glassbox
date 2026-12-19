@@ -48,6 +48,7 @@ Every entry links to an existing guide; nothing is duplicated here.
 | Step | Document |
 |---|---|
 | Software signing (Ed25519) and PKCS#11 HSM signing | [Audit Signing](./audit-signing.md) |
+| Replace the software signing key | [Audit Signing — Key rotation](./audit-signing.md#key-rotation) |
 | AWS KMS signing | [Audit KMS Signing](./audit-kms-signing.md) |
 | Canonical payload serialization | [Audit Canonicalization](./audit-canonicalization.md) |
 | Verifying a signed log | [Audit Verify Command](./audit-verify-command.md) |
@@ -105,6 +106,7 @@ Every entry links to an existing guide; nothing is duplicated here.
 | Step | Document |
 |---|---|
 | `--show-metrics` RPC and simulation stats | [Debug command — Performance Metrics](./debug-command.md#performance-metrics) |
+| Understand output volume differences between `--trace-verbosity` modes | [Debug command — Output volume by mode](./debug-command.md#output-volume-by---trace-verbosity-mode) |
 | CPU / memory flamegraph (`--profile`) | [Trace Profiling](./trace-profiling.md) |
 | OpenTelemetry, Prometheus, and telemetry events | [Observability Troubleshooting](./observability-troubleshooting.md) |
 | Telemetry data collected | [Telemetry Metadata](./telemetry-metadata.md) |

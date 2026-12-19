@@ -1,3 +1,28 @@
+# Copyright 2026 Glassbox Users
+# SPDX-License-Identifier: Apache-2.0
+#
+# size-check.yml
+#
+# Binary size regression gate. Role: required check — runs on every push and
+# pull request to main/develop, and a failure blocks merge via branch
+# protection.
+#
+# WHAT IT DOES
+# ────────────
+# 1. Builds the Go binary (`make build`) and the Rust simulator
+#    (`make rust-build`) on ubuntu-latest.
+# 2. Runs `make size-check`, which executes scripts/check_binary_size.sh
+#    against the byte thresholds in size_thresholds.conf.
+#
+# FAILURE POLICY
+# ──────────────
+# The job fails when any produced binary exceeds its configured threshold.
+# Adjust thresholds in size_thresholds.conf at the repository root (see
+# "Binary Size Tracking" in README.md), not in this workflow.
+#
+# No secrets, artifacts, or network access beyond the standard Go/Rust
+# toolchains are required.
+
 name: Binary Size Check
 
 on:

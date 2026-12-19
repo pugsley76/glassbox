@@ -26,9 +26,11 @@ build a sanitised evidence bundle without exposing secrets or altering evidence.
 11. [Step 9 — Verify artifact integrity](#step-9--verify-artifact-integrity)
 12. [Step 10 — Redact before sharing](#step-10--redact-before-sharing)
 13. [Retention guidance](#retention-guidance)
-14. [Escalation data](#escalation-data)
-15. [Validation checklist](#validation-checklist)
-16. [Expected stable errors](#expected-stable-errors)
+14. [Degraded-mode recovery checklist](#degraded-mode-recovery-checklist)
+15. [Post-incident verification](#post-incident-verification)
+16. [Escalation data](#escalation-data)
+17. [Validation checklist](#validation-checklist)
+18. [Expected stable errors](#expected-stable-errors)
 
 ---
 
@@ -483,6 +485,42 @@ fi
 | Telemetry queue | 48 hours | ~/.Glassbox/ | Auto-evicted by age policy |
 | Checksums | Indefinitely | Incident directory | Chain-of-custody record |
 
+### What to retain vs. what to redact
+
+Retain the debugging signal, not the secrets:
+
+- **Retain:** version and config output (secrets already excluded), health
+  check results, trace events, structured log lines with `operation_id`,
+  telemetry queue counters, crash suppress fingerprints, and checksums.
+- **Redact:** RPC tokens (`GLASSBOX_RPC_TOKEN`), PKCS#11 PINs
+  (`GLASSBOX_PKCS11_PIN`), private keys and PEM blocks, passwords, API keys,
+  raw transaction hashes, contract IDs, and absolute local file paths.
+
+Automatic redaction in `glassbox doctor --bundle` and `glassbox export` covers
+most of this, but always run the manual sweep from
+[Step 10](#step-10--redact-before-sharing) before sharing.
+
+### Running the redaction script
+
+`scripts/redact-logs.sh` rewrites files in place under a staging directory.
+**Assumptions:** POSIX shell with `bash`, `grep`, and `sed` available; run on
+Linux or macOS; the staging directory is a copy of `$INCIDENT_DIR`, never the
+original evidence directory.
+
+```sh
+# Copy evidence to a staging directory, then redact the copy.
+cp -R "$INCIDENT_DIR" "$INCIDENT_DIR-staging"
+bash scripts/redact-logs.sh "$INCIDENT_DIR-staging"
+
+# Optional second argument caps the size of files processed (in MB).
+bash scripts/redact-logs.sh "$INCIDENT_DIR-staging" 50
+```
+
+Verify the staging copy is clean before attaching it (see the
+`SENSITIVE_PATTERNS` loop in [Step 10](#step-10--redact-before-sharing)).
+Keep the original `$INCIDENT_DIR` unredacted only for the retention period
+above, then purge it.
+
 To purge all incident artifacts after retention expires:
 
 ```sh
@@ -493,6 +531,102 @@ rm -rf "$INCIDENT_DIR"
 rm -f ~/.Glassbox/telemetry_queue.ndjson
 rm -f ~/.Glassbox/crash_suppress.json
 ```
+
+---
+
+## Degraded-mode recovery checklist
+
+Use this checklist when only part of the stack is unavailable (for example RPC
+is down but the simulator works, or the simulator is missing but logs are
+still being written).  Each step has a fallback so collection can continue
+without inventing new tooling.
+
+**Assumptions:** the environment variables from
+[Before you start](#before-you-start) are set; `jq` is installed; commands
+run from the repository root on Linux or macOS.
+
+1. **Confirm what is actually degraded.** Run the health report and record
+   which checks fail:
+
+   ```sh
+   glassbox doctor --verbose --json > "$INCIDENT_DIR/health-degraded.json" 2>&1
+   jq -r '.checks[] | select(.status != "ok") | "\(.id): \(.status)"' \
+     "$INCIDENT_DIR/health-degraded.json"
+   ```
+
+   Fallback: if `glassbox doctor` itself fails to start, capture the raw
+   error and continue with the remaining steps — the error code is escalation
+   data.
+
+2. **RPC unavailable.** Skip live collection and use the offline path from the
+   [decision point](#decision-point--network-vs-offline-incident)
+   (`--load-snapshots`, or `--wasm` when no snapshot exists).  Do not retry
+   live RPC calls in a loop; record `RPC_CONNECTION_FAILED` once.
+
+3. **Simulator unavailable.** If `SIMULATOR_NOT_FOUND` is reported, run
+   `glassbox doctor --fix` to rebuild it.  If the rebuild is not possible
+   during the incident, collect traces and logs only and note
+   `Reproducible offline: no` in the escalation.
+
+4. **Export or bundle path unavailable.** If `glassbox doctor --bundle` or
+   `glassbox export` fails, fall back to attaching the individual artifacts
+   (`version.json`, `health.json`, `trace.json`, `debug-logs.ndjson`) after
+   redaction, and record the failing command's exit code and error code.
+
+5. **Telemetry queue unreachable.** Continue collection; the queue evicts by
+   age policy.  Capture `glassbox telemetry status` output for the escalation
+   and do not clear the queue until the incident is closed.
+
+6. **Re-verify before escalation.** Re-run the checks in
+   [Step 9](#step-9--verify-artifact-integrity) and the
+   [validation checklist](#validation-checklist), marking any skipped step
+   explicitly.
+
+See [Operator Runbook: RPC and Simulator Failures](./operator-runbook.md) for
+symptom-based remediation of each degraded component.
+
+---
+
+## Post-incident verification
+
+After recovery, confirm that RPC, simulator, and export paths are healthy
+before closing the incident.  **Assumptions:** network access to the RPC
+endpoint is restored; `jq` and `bash` are available; commands run from the
+repository root.
+
+```sh
+# 1. RPC and simulator health — all checks should report "ok".
+glassbox doctor --verbose --json > "$INCIDENT_DIR/health-post.json" 2>&1
+jq -r '.checks[] | "\(.id): \(.status)"' "$INCIDENT_DIR/health-post.json"
+
+# 2. Diagnostics snapshot — should succeed with no error_code field.
+glassbox diagnostics --json > "$INCIDENT_DIR/diagnostics-post.json" 2>&1
+jq 'has("error_code") | not' "$INCIDENT_DIR/diagnostics-post.json"
+
+# 3. Export path — a JSON export of the incident snapshot should succeed.
+glassbox export \
+  --snapshot "$INCIDENT_DIR/snapshots.json" \
+  --format json \
+  > "$INCIDENT_DIR/export-post.json" 2>&1
+jq 'type == "object"' "$INCIDENT_DIR/export-post.json"
+
+# 4. Aggregate health report script (if present in this checkout).
+bash scripts/health-report.sh > "$INCIDENT_DIR/health-report-post.txt" 2>&1
+echo "health-report exit code: $?"
+```
+
+Expected outcomes:
+
+- `glassbox doctor --verbose --json` reports `status: "ok"` for the `rpc`,
+  `simulator`, `cache`, and `session_store` checks.
+- `glassbox diagnostics --json` exits 0 and contains no `error_code` field.
+- `glassbox export --snapshot ... --format json` exits 0 and emits a JSON
+  object.
+- `scripts/health-report.sh` exits 0; if the script is absent in your
+  checkout, note it as skipped rather than failing the verification.
+
+Record the post-incident results alongside the incident bundle and update the
+ticket with any check that remains degraded.
 
 ---
 
@@ -592,7 +726,7 @@ These errors are expected in specific scenarios and do not require escalation:
 
 - [Observability Troubleshooting](./observability-troubleshooting.md) — Prometheus metrics, OTEL traces, correlation IDs
 - [Diagnostics Bundle](./diagnostics-bundle.md) — bundle format and redaction rules
-- [Operator Runbook: RPC and Simulator Failures](./operator-runbook.md) — symptom-based remediation
+- [Operator Runbook: RPC and Simulator Failures](./operator-runbook.md) — symptom-based remediation and degraded-mode recovery
 - [Telemetry Metadata](./telemetry-metadata.md) — what is collected and how to disable it
 - [Stable Error Codes](./stable-error-codes.md) — full error code catalogue
 - [Debug Command](./debug-command.md) — full CLI reference

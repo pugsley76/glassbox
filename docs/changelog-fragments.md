@@ -83,6 +83,55 @@ categories (e.g. a CLI flag change that is also a breaking change), use
 
 ---
 
+## Example fragment
+
+The file below is a minimal valid fragment that passes all validation rules.
+Use it as a copy-paste starting point. The PR number `9999` and all content
+are fictional.
+
+**File:** `changelog/fragments/9999-add-export-timeout-flag.toml`
+
+```toml
+category = "cli"
+pr = 9999
+summary = "added --export-timeout flag to debug for capping trace export duration"
+details = "Prevents debug from hanging indefinitely when an RPC export endpoint is unresponsive. Defaults to 30 s; set to 0 to disable. See docs/trace-export-annotations.md."
+breaking = false
+migration_note = ""
+affects = ["cli-flags"]
+```
+
+**Validation command:**
+
+```bash
+# Validate a single fragment (from the repo root)
+bash scripts/validate-fragments.sh changelog/fragments/9999-add-export-timeout-flag.toml
+
+# Validate the full pending set
+make changelog-check
+```
+
+Expected output for a valid fragment:
+
+```
+[OK]  9999-add-export-timeout-flag.toml
+
+All fragments valid.
+```
+
+**Why this example passes:**
+
+| Rule | Value in example | Result |
+|------|-----------------|--------|
+| Required fields present | all five present | pass |
+| `category` | `cli` | pass — in allowed set |
+| `pr` | `9999` | pass — positive integer, no duplicate |
+| `summary` length | 69 chars | pass — under 120 |
+| `breaking = true` → `migration_note` | `breaking = false` | not applicable |
+| `affects` values | `cli-flags` | pass — recognised surface |
+
+---
+
 ## Validation rules
 
 `make changelog-check` (and CI on every PR) enforces:
@@ -98,9 +147,20 @@ categories (e.g. a CLI flag change that is also a breaking change), use
 
 ### CI enforcement
 
-In addition to `make changelog-check`, the `changelog-fragment-check` workflow
-runs on every PR and detects whether a fragment is required based on which
-files were changed:
+The `.github/workflows/changelog-fragment-check.yml` workflow runs on
+`pull_request` events (`opened`, `synchronize`, `reopened`, `labeled`,
+`unlabeled`) targeting `main` or `develop` on `ubuntu-latest`. It executes two
+checks in order:
+
+1. **Format validation (always runs):** `bash scripts/validate-fragments.sh`
+   validates every pending `.toml` file in `changelog/fragments/` (excluding
+   `example-cli-flag.toml` and `README*`). A malformed fragment fails the PR
+   even if no new fragment was required.
+2. **Requirement check:** `bash scripts/check-fragment-required.sh /tmp/changed-files.txt`
+   compares `git diff --name-only origin/<base_ref>...HEAD` against the
+   tracked-surface and exemption rules below. Adding a new `.toml` file under
+   `changelog/fragments/` (other than `example-cli-flag.toml`) satisfies the
+   requirement immediately.
 
 **Fragment required** when any changed file touches a user-visible surface:
 - `cmd/glassbox/**`, `internal/cmd/**` — CLI commands and flags
@@ -108,22 +168,68 @@ files were changed:
 - `src/**` — TypeScript/JS public API
 - `docs/schema/**` — JSON schema files
 - `.api-snapshots/**` — API compatibility snapshots
+- `internal/apicompat/**` — API compatibility checks
+- `integration/**` — integration test contracts
 - `internal/audit/**`, `internal/signer/**` — audit/signing protocols
 - `internal/bindings/**` — bindings contract
 - `internal/session/**` — session format
 - `internal/manifest/**`, `internal/sbom/**` — release artifact formats
+- `internal/depcompat/**` — dependency compatibility checks
 - `vscode-extension/src/**` — VS Code extension API
+- **Unclassified paths** — any path that matches neither the tracked list nor
+  the exempt list below (for example, `simulator/**` or a new top-level
+  directory) defaults to requiring a fragment.
 
 **Fragment not required** (automatically exempt):
-- `*_test.go`, `testdata/`, `test/`, `tests/` — test-only changes
-- `docs/**` (except `docs/schema/`) — pure documentation
-- `scripts/**`, `.github/**`, `Makefile`, `go.sum` — CI and tooling
+- `*_test.go`, `*_fuzz.go`, `testdata/`, `*/testdata/`, `test/`, `tests/` — test-only changes
+- `docs/**` (except `docs/schema/`), root-level `*.md`, `changelog/**` — pure documentation and fragments
+- `scripts/**`, `.github/**`, `Makefile`, `go.mod`, `go.sum`, `.golangci.yml`, `.pre-commit-config.yaml`, `rust-toolchain.toml`, `.cargo/**`, `Dockerfile`, `docker-compose*.yml`, root-level non-lock `*.toml` — CI, build, and tooling
 - `internal/` packages not on a user-visible surface — internal refactors
 
-**Override mechanisms** (when a change is truly internal but touches an
-otherwise-tracked path):
-- Add the label `no-fragment` to the PR in GitHub
-- Commit a `.changelog-override` file containing `no-fragment` to the PR branch
+**Override mechanisms** (when a change is truly internal but touches a tracked
+or unclassified path; requires reviewer approval):
+- Add the label `no-fragment` to the PR in GitHub (CI sets `CHANGELOG_SKIP=1`
+  and re-runs on the `labeled` event)
+- Commit a `.changelog-override` file in the repository root containing only
+  `no-fragment`
+
+### Replicating the CI check locally
+
+Assumptions: **Bash 4+** (`scripts/validate-fragments.sh` and
+`scripts/generate-changelog.sh` use `declare -A`; `scripts/check-fragment-required.sh`
+uses `mapfile -t`), `git`, and a local clone with `origin/main` fetched. No
+network access or GitHub credentials are required once `origin/main` is fetched.
+On macOS (which ships Bash 3.2 at `/bin/bash`), install Bash 4+ (for example,
+`brew install bash`) and invoke it via `PATH` or `/opt/homebrew/bin/bash`.
+
+#### Example 1: Preview how CI classifies your branch's changed files
+
+```bash
+# Run both CI steps locally against origin/main with per-file classification logs
+make changelog-check
+BASE_BRANCH=origin/main DEBUG=1 bash scripts/check-fragment-required.sh
+```
+
+To test against an explicit list of paths (matching the workflow's file-list
+invocation):
+
+```bash
+git diff --name-only origin/main...HEAD > /tmp/changed-files.txt
+DEBUG=1 bash scripts/check-fragment-required.sh /tmp/changed-files.txt
+```
+
+Exit code is `0` if exempt, waived, or a fragment is present; `1` if a fragment
+is required and missing.
+
+#### Example 2: Common validation failures and fixes
+
+| Error output from `scripts/validate-fragments.sh` | Cause & fix |
+|---|---|
+| `[FAIL] <file>: missing required field '<field>'` | Add all five required keys (`category`, `pr`, `summary`, `breaking`, `affects`) as top-level `key = value` lines |
+| `[FAIL] <file>: duplicate pr=597 already used in 597-api-compat-checks.toml` | Set `pr` to your unique GitHub PR number (positive integer) |
+| `[FAIL] <file>: summary is 134 chars (max 120): ...` | Shorten `summary` to 120 characters or fewer; move extra context to `details` |
+| `[FAIL] <file>: breaking=true requires a non-empty migration_note` | Add a concrete `migration_note` (and update `MIGRATION_GUIDE.md` + `docs/compatibility-matrix.md`) |
+| `[FAIL] <file>: unknown surface '<name>' in affects` | Use only recognised values: `cli-flags`, `json-output`, `session-format`, `go-api`, `schema`, `exit-codes`, `protocol`, `extension` |
 
 ---
 
@@ -238,3 +344,12 @@ Once fragments are consumed into a release they are moved to
 `changelog/released/<version>/` and are no longer processed by the generation
 script. This keeps the pending set small and makes it easy to audit what went
 into each release.
+
+---
+
+## Related documentation
+
+- [changelog/fragments/README.md](../changelog/fragments/README.md) — filename conventions and quick examples inside the fragments directory
+- [Local CI Replication](./local-ci-replication.md) — replicating all CI workflow families locally
+- [Compatibility Matrix](./compatibility-matrix.md) — surface names and stability levels referenced by `affects` and `compatibility`
+- [Navigation Map](./navigation-map.md) — full documentation index

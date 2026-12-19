@@ -1,0 +1,12 @@
+{
+  "_comment": "Reproduces the getlatestledger forward-compatibility class (tracked in issue #1531): a GetLatestLedger response with an unrecognised field must be accepted without error. Guards against strict-unmarshalling regressions when the RPC server adds ledger-metadata fields. Registered in the naming-convention cleanup batch.",
+  "_failure_class": "getlatestledger-unknown-field-forward-compat",
+  "_issue": "1531",
+  "_test": "TestRegression_RPC_GetLatestLedger_UnknownField_ForwardCompat",
+  "jsonrpc": "2.0",
+  "result": {
+    "sequence": 42,
+    "futureLedgerField": "some_future_value"
+  },
+  "id": 1
+}

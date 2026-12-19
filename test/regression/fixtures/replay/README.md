@@ -6,10 +6,16 @@ tests.
 
 ## File naming
 
+Follow the repository-wide convention defined in
+[`test/regression/FIXTURES.md`](../../FIXTURES.md):
+
 ```
 replay_<scenario>_<issue-or-pr-slug>.registry.json   # full snapshot registry
 replay_<scenario>_<issue-or-pr-slug>.ledger.json     # flat ledger-entries map
 ```
+
+The `<issue-or-pr-slug>` must end in digits with no separator (`issue234`,
+`pr319`, not `issue-234`).
 
 Examples:
 - `replay_budget_exhaustion_cpu_issue234.registry.json`

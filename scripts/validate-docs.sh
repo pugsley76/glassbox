@@ -34,6 +34,18 @@
 #
 #   With no flags, --all is assumed. --all runs checks 1-3 only; the manifest
 #   check is opt-in via --manifest so existing CI is unaffected.
+#
+# Exit codes:
+#   0   All requested checks passed.
+#   1   One or more checks failed.
+#
+# Environment:
+#   SOURCE_DATE_EPOCH     Epoch for determinism check (default: git log -1 --format=%ct)
+#   DOCS_DIR              Docs directory (default: docs)
+#   SNAPSHOT_DIR          Snapshot cache directory (default: .doc-snapshots)
+#   GLASSBOX_BIN          Path to glassbox binary (default: bin/glassbox if built)
+#   SKIP_FLAG_CHECK       Set to 1 to skip flag smoke check (e.g. when binary not built)
+#   SKIP_FIXTURE_CHECK    Set to 1 to skip fixture line-ending check
 =======
 #
 # Exit codes:
