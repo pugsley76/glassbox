@@ -16,7 +16,7 @@ in a temporary directory with `glassbox audit:keygen`.
 | Flag | Purpose |
 | --- | --- |
 | `--audit-log <path>` | Path to the signed audit log to verify (required). |
-| `--public-key <path>` | Public key used to verify the log signature. |
+| `--public-key <hex>` | Hex-encoded Ed25519 public key (64 hex characters) used to verify the log signature; overrides the key embedded in the log. PEM text or a file path is rejected. |
 | `--schema <path>` | JSON schema the payload must satisfy. |
 | `--json` | Emit machine-readable JSON instead of human-readable text. |
 | `--previous-signature-hash <hex>` | Expected hash of the previous log entry (chain continuity). |

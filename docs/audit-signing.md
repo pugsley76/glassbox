@@ -583,6 +583,9 @@ provenance fields.
 ### Procedure
 
 The names and paths below are placeholders. No key material appears in them.
+The commands assume a POSIX shell run from the repository root, with `glassbox`
+and `openssl` on `PATH`. The payload used in step 3 is the committed fixture
+`docs/examples/audit-verify/payload.json`, so that step is copy-paste runnable.
 
 **1. Introduce the new key.** Generate it under a new name and leave the old pair
 untouched:
@@ -597,22 +600,33 @@ then selects it with `--pkcs11-key-label`, and you can run
 
 **2. Publish the new public key.** Distribute the new key's hex form to everyone
 who verifies logs, alongside the old one. Do not withdraw the old public key.
-`audit:verify` takes the 64-hex-character form, which you can derive from the
-SPKI PEM:
+`audit:verify --public-key` accepts only the 64-hex-character form; PEM text or
+a file path is rejected before the log is read. `audit:keygen` writes the public
+key as `<key-name>.public.pem` next to the private key, so derive the hex form
+from each SPKI PEM:
 
 ```bash
-openssl pkey -pubin -in /secure/keys/audit-2026-q3.public.pem -outform DER \
-  | tail -c 32 | od -An -tx1 | tr -d ' \n'
+# New key
+NEW_PUB_HEX="$(openssl pkey -pubin -in /secure/keys/audit-2026-q3.public.pem -outform DER \
+  | tail -c 32 | od -An -tx1 | tr -d ' \n')"
+
+# Old key — the archived public PEM from before the rotation
+OLD_PUB_HEX="$(openssl pkey -pubin -in /secure/keys/audit-2026-q2.public.pem -outform DER \
+  | tail -c 32 | od -An -tx1 | tr -d ' \n')"
 ```
+
+The last 32 bytes of the SPKI DER encoding are the raw Ed25519 public key, so
+each command prints exactly the 64 hex characters `--public-key` expects.
 
 **3. Confirm the new trust configuration works.** Sign a non-production payload
 with the new key and verify it pinned to the new key. Separately, check that an
 existing log signed by the old key still verifies when pinned to the old key:
 
 ```bash
+WORK="$(mktemp -d)"
 glassbox audit:sign --payload-file docs/examples/audit-verify/payload.json \
-  --software-private-key /secure/keys/audit-2026-q3.private.pem > /tmp/rotation-check.json
-glassbox audit:verify --audit-log /tmp/rotation-check.json --public-key "$NEW_PUB_HEX"
+  --software-private-key /secure/keys/audit-2026-q3.private.pem > "$WORK/rotation-check.json"
+glassbox audit:verify --audit-log "$WORK/rotation-check.json" --public-key "$NEW_PUB_HEX"
 glassbox audit:verify --audit-log archive/last-old-key.signed.json --public-key "$OLD_PUB_HEX"
 ```
 

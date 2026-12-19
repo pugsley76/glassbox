@@ -1,0 +1,13 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Glassbox synthetic audit payload (docs/examples/audit-verify)",
+  "type": "object",
+  "required": ["input", "state", "events", "timestamp"],
+  "properties": {
+    "input": { "type": "object" },
+    "state": { "type": "object" },
+    "events": { "type": "array" },
+    "timestamp": { "type": "string" },
+    "result": { "type": "string" }
+  }
+}

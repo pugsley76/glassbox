@@ -316,7 +316,6 @@ Optional:
 
 - `GLASSBOX_PKCS11_SLOT` — numeric slot index (default `0`; must be a non-negative integer)
 - `GLASSBOX_PKCS11_TOKEN_LABEL` — select token by label
-- `GLASSBOX_PKCS11_PUBLIC_KEY_PEM` — SPKI PEM public key embedded in the signed audit log
 
 The PKCS#11 signer keeps the module, session, and key handle alive for the lifetime of
 the signer instance. Stale sessions are retried once automatically before returning an
@@ -611,7 +610,9 @@ glassbox audit:keygen --output-dir ./keys --key-name project-audit-key
 ```
 
 Keep the private key outside version control. The public key is embedded in every bundle
-and is the only artifact needed to verify signatures.
+and is the only artifact needed to verify signatures. To replace a signing key without
+invalidating historical verification, follow the rotation procedure in
+[docs/audit-signing.md — Key rotation](docs/audit-signing.md#key-rotation).
 
 #### Signing a payload (producing a signed audit log)
 
@@ -664,11 +665,15 @@ glassbox bundle:verify ./bundles/sprint-42.auditbundle --strict
 #### Verifying a single signed log
 
 ```bash
-# Verify a standalone signed audit log
-# Assumes: audit-signing-key.public.pem exists and matches the key used to sign
+# Verify a standalone signed audit log.
+# Assumes: audit-signing-key.public.pem exists and matches the key used to sign.
+# --public-key takes the 64-hex-character form, not PEM text or a path; the
+# last 32 bytes of the SPKI DER encoding are the raw Ed25519 public key.
+PUB_HEX="$(openssl pkey -pubin -in ./keys/audit-signing-key.public.pem -outform DER \
+  | tail -c 32 | od -An -tx1 | tr -d ' \n')"
 glassbox audit:verify \
   --audit-log signed-run-1.json \
-  --public-key "$(cat ./keys/audit-signing-key.public.pem)"
+  --public-key "$PUB_HEX"
 
 # Chain verification: confirm this log follows a known previous log
 glassbox audit:verify \

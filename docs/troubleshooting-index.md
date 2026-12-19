@@ -215,6 +215,7 @@ wrong but not *which document* explains how to fix it.
 | Key not found | `signing key "..." not found` | [Audit Signing — Troubleshooting](./audit-signing.md#troubleshooting) |
 | Mechanism not supported (CKM_EDDSA) | `the CKM_EDDSA mechanism is not supported` | [Audit Signing — Troubleshooting](./audit-signing.md#troubleshooting) |
 | Software key wrong format | OpenSSH / SEC1 / RSA key instead of PKCS#8 Ed25519 PEM | [Audit Signing — Software provider input validation](./audit-signing.md#software-provider-input-validation) |
+| Verification fails after a key rotation | `Result: INVALID` with `[FAIL] Signature` when pinning the new key against a log signed by the old key | [Audit Signing — Key rotation](./audit-signing.md#key-rotation) |
 | PKCS#11 validation limitation | `module_load` fails with `C_Initialize is not available` in the current build | [Audit Signing — Limitation in the current build](./audit-signing.md#limitation-in-the-current-build) |
 
 ---
