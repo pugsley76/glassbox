@@ -5,11 +5,28 @@ Session data is stored in an embedded SQLite database managed by `internal/sessi
 
 ## Version History
 
-| Version | Introduced | Changes |
-|---------|-----------|---------|
-| v0 | Initial release | Base session schema (no env_fingerprint) |
-| v1 | Environment binding | Added `EnvFingerprint` and `PinnedEndpoint` fields |
-| v2 (current) | Current | Provenance tracking, encryption, integrity checks |
+Authoritative constants live in `internal/session/store.go` (`SchemaVersion = 5`)
+and `internal/session/schema.go` (`MinSupportedSchemaVersion = 1`,
+`migrationTable`).
+
+| Version | Migration step (`migrationTable`) | Supported by current binary? |
+|---------|-----------------------------------|------------------------------|
+| v0 | Legacy pre-v1 row (no `env_fingerprint`) | No — below `MinSupportedSchemaVersion` (1); re-run `glassbox debug` |
+| v1 | `backfill env_fingerprint` | Yes — auto-upgraded to v5 on load |
+| v2 | `normalise status default` (`Status` → `"active"` when empty) | Yes — auto-upgraded to v5 on load |
+| v3 | `backfill audit-chain sentinel and revision baseline` (`ErstVersion` → `"pre-v3"` when empty) | Yes — auto-upgraded to v5 on load |
+| v4 | `backfill tags_json empty array for pre-tagging sessions` (`TagsJSON` → `"[]"`) | Yes — auto-upgraded to v5 on load |
+| v5 (current) | `ensure migration_journal table and record schema history` | Yes — current schema version |
+
+### Checking supported constants locally
+
+Assumptions: local repository checkout, POSIX shell (`grep`), no network access
+or credentials required.
+
+```bash
+grep -n "MinSupportedSchemaVersion =" internal/session/schema.go
+grep -n "SchemaVersion =" internal/session/store.go
+```
 
 ## Version Detection
 
@@ -59,10 +76,11 @@ When Glassbox loads a v0 session, `UpgradeSessionData()` in
 versions until the schema version field is updated (which only happens on write).
 
 **Compatibility timeline:**
-- v0 sessions can be loaded by any Glassbox version that supports
-  `MinSupportedSchemaVersion <= 0`. Currently all versions support v0.
-- Future versions may raise `MinSupportedSchemaVersion` to 1, at which point
-  v0 sessions must be re-created via `glassbox debug <tx-hash>`.
+- `MinSupportedSchemaVersion` is currently `1` (`internal/session/schema.go`).
+  Pre-v1 (`v0`) sessions are rejected on load and must be re-created via
+  `glassbox debug <tx-hash>`.
+- Sessions at schema versions `v1` through `v4` are upgraded sequentially to
+  `v5` (`internal/session/store.go`) when loaded.
 
 ## v1 → v2: Provenance and Encryption
 

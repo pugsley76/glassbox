@@ -52,6 +52,42 @@ signature.
 
 ---
 
+## Docker image provenance fields
+
+The repository `Dockerfile` embeds standard OCI image labels derived from the
+`VERSION`, `COMMIT_SHA`, and `BUILD_DATE` build arguments (`Dockerfile`, lines
+73–84):
+
+| OCI label | Build arg / value | Corresponding `manifest.json` field |
+|---|---|---|
+| `org.opencontainers.image.title` | `"glassbox"` | — |
+| `org.opencontainers.image.description` | `"Soroban smart-contract debugger and transaction analyser"` | — |
+| `org.opencontainers.image.version` | `${VERSION}` | `version` / `build_provenance.source_ref` |
+| `org.opencontainers.image.revision` | `${COMMIT_SHA}` | `commit` / `build_provenance.commit_sha` |
+| `org.opencontainers.image.created` | `${BUILD_DATE}` | `build_date` |
+| `org.opencontainers.image.source` | `"https://github.com/dotandev/glassbox"` | `build_provenance.source_repository` |
+| `org.opencontainers.image.licenses` | `"Apache-2.0"` | — |
+
+### Inspecting provenance labels on a Docker image
+
+Assumptions: Docker CLI installed and the target image already pulled or built
+locally. No network access or GitHub credentials required for a locally cached
+image.
+
+```bash
+# Replace <image:tag> with the image you pulled or built locally
+docker image inspect <image:tag> \
+  --format '{{json .Config.Labels}}' | python3 -m json.tool
+```
+
+Cross-check `org.opencontainers.image.revision` against
+`build_provenance.commit_sha` in `manifest.json` and against the published Git
+tag (`git ls-remote`). When building locally without passing `--build-arg
+VERSION=...`, `--build-arg COMMIT_SHA=...`, or `--build-arg BUILD_DATE=...`,
+those labels remain empty strings.
+
+---
+
 ## Offline verification
 
 Verification requires only **bash**, **python3**, and optionally the

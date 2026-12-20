@@ -253,6 +253,34 @@ Update `CHANGES_QUICK_REFERENCE.md` with:
 }
 ```
 
+### Trace with a third-party (`x_<vendor>`) extension
+
+Third-party tools should place custom metadata inside their own `x_<vendor>`
+object alongside optional `x_glassbox` data so keys never collide:
+
+```json
+{
+  "transaction_hash": "5c0a1234567890abcdef1234567890abcdef1234567890abcdef1234567890ab",
+  "start_time": "2026-01-15T10:30:00Z",
+  "end_time": "2026-01-15T10:30:01Z",
+  "states": [],
+  "schema_version": "2.1.0",
+  "x_acme_profiler": {
+    "trace_id": "run-2026-01-15-01",
+    "wall_time_ms": 18
+  }
+}
+```
+
+### Validating schema changes locally
+
+Assumptions: local repository checkout, Node.js 20+, no network access or
+credentials required.
+
+```bash
+node docs/schema/validate-schemas.js
+```
+
 ### Error trace with trap cause
 
 ```json
