@@ -109,19 +109,75 @@ Every enumerated rule carries a `shortDescription`, a `fullDescription`, a
 label. `sarif.RuleByID` looks one up, and `sarif.DiagnosticRules` returns them
 all in rule-ID order.
 
+| Rule ID | Name | Default level | Precision | Tags | Typical location |
+|---|---|---|---|---|---|
+| `GB1001` | `SourceMapOffsetNotFound` | `warning` | `medium` | `source-map`, `dwarf`, `debuggability` | `logicalLocation` (`wasmOffset`) |
+| `GB1002` | `SourceMapDwarfMissing` | `error` | `high` | `source-map`, `dwarf`, `build` | `logicalLocation` (`wasmOffset`) |
+| `GB1003` | `SourceMapNoGitRepository` | `note` | `high` | `source-map`, `git`, `configuration` | `logicalLocation` (`wasmOffset`) |
+| `GB2001` | `DeprecatedHostFunction` | `warning` | `high` | `security`, `host-function`, `deprecation` | `physicalLocation` + `logicalLocation` (`hostFunction`), or `wasmOffset` fallback |
+| `GB2002` | `AllowlistedUnsafeHostFunction` | `error` | `medium` | `security`, `host-function`, `allowlist` | `physicalLocation` + `logicalLocation` (`hostFunction`), or `wasmOffset` fallback |
+
+For the full list of Soroban host functions that trigger `GB2001` and `GB2002`,
+see [Security Warnings — Host-function warning categories](security-warnings.md#host-function-warning-categories).
+
 ---
 
-## Concrete result example
+## Concrete result examples
+
+The excerpts below are sanitized SARIF result objects representative of the
+enumerated diagnostic rules. They are drawn from the deterministic test inputs
+in `internal/sarif/families_test.go` (`testFailures()` and `testWarnings()`),
+which use the same writer path as production output.
+
+### `GB1002` (`SourceMapDwarfMissing`)
+
+```json
+{
+  "ruleId": "GB1002",
+  "level": "error",
+  "message": {
+    "text": "WASM offset 0x0: binary has no .debug_line section. Fix: build the contract with debug = true"
+  },
+  "locations": [
+    {
+      "logicalLocation": {
+        "name": "0x0",
+        "kind": "wasmOffset",
+        "fullyQualifiedName": "wasm::offset::0x0"
+      }
+    }
+  ]
+}
+```
+
+### `GB1003` (`SourceMapNoGitRepository`)
+
+```json
+{
+  "ruleId": "GB1003",
+  "level": "note",
+  "message": {
+    "text": "WASM offset 0x0: no Git repository detected in the workspace. Fix: run git init, or configure external_source_repos"
+  },
+  "locations": [
+    {
+      "logicalLocation": {
+        "name": "0x0",
+        "kind": "wasmOffset",
+        "fullyQualifiedName": "wasm::offset::0x0"
+      }
+    }
+  ]
+}
+```
+
+### `GB2001` (`DeprecatedHostFunction`) — mapped to Rust source
 
 The excerpt below is a single sanitized SARIF result for rule `GB2001`
-(`DeprecatedHostFunction`) with source mapping resolved to a Rust source line.
-It is representative of what `glassbox scan --format sarif` produces and can be
-used to build parsers and CI integrations without reading the full SARIF
-specification.
-
-The example is drawn from the deterministic test input in
-`internal/sarif/families_test.go` (`testWarnings()[0]`), which uses the same
-code path as production output.
+(`DeprecatedHostFunction`) with source mapping resolved to a Rust source line
+(`testWarnings()[0]`). It is representative of what `glassbox scan --format sarif`
+produces and can be used to build parsers and CI integrations without reading
+the full SARIF specification.
 
 ```json
 {
@@ -167,6 +223,57 @@ code path as production output.
 Missing fields (`suppressions`, `properties`, `partialFingerprints`) are omitted
 here for clarity. They are included in production output when applicable — see
 [sarif-export.md](sarif-export.md) for the full result schema.
+
+### `GB2002` (`AllowlistedUnsafeHostFunction`) — unmapped offset fallback
+
+Derived from `testWarnings()[2]` when no Rust source line is mapped:
+
+```json
+{
+  "ruleId": "GB2002",
+  "level": "error",
+  "message": {
+    "text": "storage_put: writes to storage without an authorization check (wasm offset 0x40)"
+  },
+  "locations": [
+    {
+      "logicalLocation": {
+        "name": "0x40",
+        "kind": "wasmOffset",
+        "fullyQualifiedName": "wasm::offset::0x40"
+      }
+    }
+  ]
+}
+```
+
+### Consuming results in GitHub Code Scanning and IDEs
+
+- **Key on `ruleId` and `fingerprints["primaryLocationLineHash/v1"]`**, not
+  `message.text`, so alerts remain stable across wording changes and reruns.
+- **GitHub Code Scanning** maps `level` directly (`error` / `warning` / `note`)
+  and uses `properties.precision` and `properties.tags` for filtering. Results
+  with `physicalLocation` annotate pull request diffs inline; results with only
+  `logicalLocation` appear in the run log without a file annotation.
+- **IDEs (VS Code SARIF Viewer, etc.)** jump to `physicalLocation.artifactLocation.uri`
+  at `region.startLine` when present, or display `logicalLocation` alongside
+  the rule's `helpUri`.
+- **External dependency URLs**: when the sourcemap pipeline populates
+  `SecurityWarning.ExternalURL`, it is used as `artifactLocation.uri` so
+  reviewers get a web-accessible link rather than a machine-local path.
+
+### Verifying the catalog locally
+
+Assumptions: local repository checkout, Go 1.26 toolchain, no network access or
+credentials required.
+
+```sh
+# Confirm the enumerated rule IDs and metadata in source
+grep -n 'Rule.* = "GB' internal/sarif/rules.go
+
+# Run the SARIF package unit tests
+go test -v ./internal/sarif/...
+```
 
 ---
 

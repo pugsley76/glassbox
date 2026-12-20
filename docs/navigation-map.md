@@ -76,6 +76,7 @@ Every entry links to an existing guide; nothing is duplicated here.
 | Step | Document |
 |---|---|
 | Prerequisites, build steps, and running tests | [README](../README.md#getting-started) |
+| Low-code issue grooming and PR checklist | [CONTRIBUTING.md](../CONTRIBUTING.md) |
 | Command development conventions | [Command Development Guide](./command-development-guide.md) |
 | Strict linting rules | README — Code Quality & Linting |
 | Binary size thresholds | README — Binary Size Tracking |

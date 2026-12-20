@@ -24,6 +24,71 @@ Each warning includes severity, evidence, and a safer alternative.
 | `low` | Pattern that may reduce security posture in specific contexts | Consider reviewing before mainnet |
 | `info` | Informational; not necessarily a problem | Awareness only |
 
+## Host-function warning categories
+
+Soroban host function classifications live in `internal/security/host_functions.go`
+so that `glassbox debug`, the SARIF writer (`internal/sarif`), and the LSP
+diagnostics publisher share one source of truth instead of maintaining separate
+lists.
+
+### Status classifications
+
+| Status constant | Value | SARIF rule | Default level | Meaning |
+|---|---|---|---|---|
+| `HostFunctionSupported` | `supported` | *(none)* | — | Current and safe to use |
+| `HostFunctionDeprecated` | `deprecated` | `GB2001` (`DeprecatedHostFunction`) | `warning` | Still works today, but scheduled for removal in a future protocol release |
+| `HostFunctionUnsafe` | `unsafe` | `GB2002` (`AllowlistedUnsafeHostFunction`) | `error` | Permitted by Glassbox, but unsafe without an explicit authorization check |
+
+### Deprecated host functions (`GB2001`)
+
+All entries in `security.DeprecatedHostFunctions` and their remediation notes
+from `security.HostFunctionDescriptions`:
+
+| Host function | Guidance (`HostFunctionDescriptions`) |
+|---|---|
+| `bytes_copy_from_linear_memory` | use `bytes_new_from_linear_memory` and copy the slice instead |
+| `bytes_copy_to_linear_memory` | use `bytes_new_from_linear_memory` and copy the slice instead |
+| `bytes_new_from_linear_memory` | use `bytes_new_from_linear_memory_from_slice` where available |
+| `map_new_from_linear_memory` | construct the map on the host and pass it as an argument |
+| `map_unpack_to_linear_memory` | construct the map on the host and pass it as an argument |
+| `symbol_new_from_linear_memory` | use `symbol_new_from_linear_memory` with an explicit length |
+| `string_new_from_linear_memory` | use `string_new_from_linear_memory` with an explicit length |
+| `vec_new_from_linear_memory` | construct the vector on the host and pass it as an argument |
+| `vec_unpack_to_linear_memory` | construct the vector on the host and pass it as an argument |
+
+### Allowlisted-but-unsafe host functions (`GB2002`)
+
+Entries in `security.UnsafeHostFunctions`:
+
+| Host function | Why it warns | Recommended action |
+|---|---|---|
+| `storage_put` | Writes to contract storage without a guaranteed authorization guard | Add an explicit authorization check before mutating storage |
+| `contract_call` | Invokes another contract and may be unsafe without validation | Validate target/arguments and enforce authorization checks |
+
+### Matching semantics
+
+- `security.HostFunctionStatusFor(name)` performs a case-insensitive **exact**
+  match against `DeprecatedHostFunctions`, then `UnsafeHostFunctions`, defaulting
+  to `HostFunctionSupported`.
+- `security.DeprecatedHostFunctionIn(text)` and
+  `security.UnsafeHostFunctionIn(text)` perform case-insensitive **substring**
+  matching because diagnostic event payloads are free-form text rather than
+  parsed symbol names.
+
+### Verifying the lists locally
+
+Assumptions: local repository checkout, POSIX shell (`grep`), no network access
+or credentials required.
+
+```sh
+# Inspect deprecated and unsafe host-function definitions
+grep -n -A12 'var DeprecatedHostFunctions' internal/security/host_functions.go
+grep -n -A5 'var UnsafeHostFunctions' internal/security/host_functions.go
+```
+
+For SARIF result payloads and rule metadata emitted for `GB2001` and `GB2002`,
+see [SARIF diagnostic rule families](sarif-diagnostic-rules.md#security-warnings-gb2xxx).
+
 ## Operation audit log — security and privacy
 
 ### Sensitive value redaction

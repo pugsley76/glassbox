@@ -941,6 +941,8 @@ Stellar's `soroban-env-host` executes WASM. When it traps (crashes), the specifi
 
 We are building this open-source to help the entire Stellar community. All contributions, from bug reports to new features, are welcome. Please follow our guidelines to ensure code quality and consistency.
 
+For low-code contributions (documentation, examples, fixtures, metadata, and validation scripts), start with **[CONTRIBUTING.md](CONTRIBUTING.md)** for the issue grooming checklist and verification commands.
+
 ### Prerequisites
 
 | Tool | Minimum version | Purpose | Version pin source |
@@ -1123,6 +1125,42 @@ All paths are relative to the repository root.
 | `.glassbox/traces/` | Exported trace files |
 
 See [docs/ci-artifacts.md](docs/ci-artifacts.md) for the CI artifact layout and [docs/reproducible-builds.md](docs/reproducible-builds.md) for how release binaries in `dist/release/` are made byte-identical across machines.
+
+### Repository Maintenance and Archive Policy
+
+This repository does not currently run an automated stale-issue or branch-deletion
+workflow in `.github/workflows/`. Maintainers handle stale items manually using
+the guidelines below so issues, branches, fixtures, and changelog fragments stay
+predictable:
+
+| Surface | Policy | Reference / action |
+|---|---|---|
+| **Stale issues** | Confirm whether the linked file, command, or error code still exists on `main`. Close superseded issues with a link to the replacement issue or PR; keep valid issues open with updated scope. | Review open issues via GitHub CLI (see below) |
+| **Merged / stale branches** | Delete merged feature branches after PR merge. Keep `main` and active release or PR branches. | Inspect merged branches locally with `git branch --merged` |
+| **Test & snapshot fixtures** | Keep fixtures under `testdata/`, `*/testdata/`, `test/`, or `tests/` minimal and deterministic. When removing or replacing an obsolete fixture, remove its references in tests and docs in the same PR. | Avoid committing generated archives or machine-specific paths |
+| **Changelog fragments** | After a release consumes pending fragments in `changelog/fragments/`, archive them to `changelog/released/<version>/` rather than deleting them so release history remains auditable. | See [docs/changelog-fragments.md](docs/changelog-fragments.md#released-fragments) |
+| **Local build outputs** | Never commit `bin/`, `dist/`, `dist/release/`, or `simulator/target/`. Clean local build artifacts with `make clean` (or `cargo clean` inside `simulator/`). | Tracked in `.gitignore`; see [Build Output Locations](#build-output-locations) |
+
+#### Read-only inspection commands
+
+Assumptions: POSIX shell and a local repository clone with `origin/main` fetched.
+`git` and `ls` require no network access or credentials. The `gh` command requires
+network access and an authenticated GitHub CLI session (`gh auth status`).
+
+```bash
+# List local branches already merged into main
+git branch --merged main
+
+# Check pending vs. archived changelog fragments
+ls changelog/fragments/
+ls changelog/released/
+
+# Review oldest open issues (requires network + authenticated gh CLI)
+gh issue list --state open --limit 20 --json number,title,updatedAt,labels
+```
+
+For selecting and scoping low-code maintenance issues before opening a PR, see
+[CONTRIBUTING.md](CONTRIBUTING.md).
 
 ## Development
 
