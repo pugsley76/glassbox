@@ -227,6 +227,150 @@ Or debug a transaction directly: glassbox debug <txhash>
 
 ---
 
+---
+
+## VSIX packaging artifacts
+
+The VS Code extension is distributed as a `.vsix` archive. This section
+documents the naming convention, the metadata fields maintainers must review
+before each release, and the commands used to build, inspect, and validate the
+archive.
+
+### VSIX filename convention
+
+VSIX files follow the pattern defined by `vsce` and the `name` / `version`
+fields in `vscode-extension/package.json`:
+
+```
+<name>-<version>.vsix
+```
+
+For the current manifest values (`name: "glassbox-vscode"`,
+`version: "0.0.1"`):
+
+```
+glassbox-vscode-0.0.1.vsix
+```
+
+The filename is produced deterministically by `vsce package` from those two
+fields. Update both fields together when cutting a release; mismatches between
+`version` in `package.json` and the release tag will cause the manifest
+integrity check to fail.
+
+### Key metadata fields to review
+
+Open `vscode-extension/package.json` and confirm these fields before packaging:
+
+| Field | Current value | What to verify |
+|---|---|---|
+| `name` | `glassbox-vscode` | Matches the intended Marketplace publisher slug; no uppercase or spaces. |
+| `displayName` | `Glassbox Tracer` | Human-readable name shown in the Marketplace and Command Palette. |
+| `version` | `0.0.1` | Semver; must match the release tag and `manifest.json` `version` field. |
+| `engines.vscode` | `^1.90.0` | Minimum VS Code version; bump only when new API is required. |
+| `main` | `./out/extension.js` | Compiled entry point; the `out/` directory must exist before packaging. |
+| `activationEvents` | `[]` | An empty array defers to `contributes.*` for activation. Confirm no manual events are needed. |
+
+No secrets, private keys, or machine-specific paths should appear in
+`package.json`. Run a quick search before packaging:
+
+```bash
+# From the vscode-extension directory — flags any credential-shaped strings
+grep -rn -E '(secret|token|password|key|-----BEGIN)' package.json src/
+```
+
+### Building the VSIX locally
+
+The build requires Node.js (version matching `.nvmrc` or the `engines.node`
+field if present) and `vsce` installed as a dev dependency or globally.
+
+```bash
+# 1. Install dependencies
+cd vscode-extension
+npm install
+
+# 2. Compile TypeScript
+npm run compile
+
+# 3. Package (outputs glassbox-vscode-<version>.vsix in the current directory)
+npx vsce package
+
+# 4. Confirm the filename matches the expected convention
+ls -1 *.vsix
+# Expected: glassbox-vscode-0.0.1.vsix
+```
+
+Assumptions: Node.js installed, network access available for `npm install`,
+`vsce` resolvable via `npx`. The compile step (`tsc -p ./`) must succeed before
+`vsce package` runs; TypeScript errors abort packaging.
+
+### Inspecting the VSIX contents
+
+A `.vsix` file is a renamed zip archive. Inspect it without installing:
+
+```bash
+# List every file packed into the archive
+unzip -l glassbox-vscode-0.0.1.vsix
+
+# Verify package.json inside the archive reflects the correct version
+unzip -p glassbox-vscode-0.0.1.vsix extension/package.json | python3 -m json.tool | grep '"version"'
+# Expected: "version": "0.0.1",
+```
+
+The archive root is always `extension/`. Key paths to check:
+
+| Path inside archive | Expected content |
+|---|---|
+| `extension/package.json` | Matches `vscode-extension/package.json` exactly. |
+| `extension/out/extension.js` | Compiled entry point. Absent means `compile` did not run. |
+| `extension/out/sourceMap.js` | Source-map module required at runtime. |
+| `extension/out/traceTreeView.js` | Tree view data provider required at runtime. |
+| `[Content_Types].xml` | Standard Open Packaging Convention metadata; always present in a valid VSIX. |
+
+### Validating the VSIX before release
+
+Run the extension's unit tests against the compiled output before packaging:
+
+```bash
+# From vscode-extension/
+npm run test:unit        # Node built-in test runner against out/traceExport.test.js
+npm run test:source-map  # out/sourceMap.test.js
+npm run test:cli-harness # out/cli-harness.test.js
+```
+
+Each command compiles first (`npm run compile` is called by `pretest`).
+A clean run prints no failures and exits 0.
+
+### Including the VSIX in the signed release manifest
+
+When a VSIX is part of a release, add it to `dist/release/` before running
+`scripts/sign-manifest.sh`. The manifest generator picks up every file in that
+directory and hashes it:
+
+```bash
+cp vscode-extension/glassbox-vscode-0.0.1.vsix dist/release/
+
+# sign-manifest.sh will include it automatically with kind "metadata"
+bash scripts/sign-manifest.sh dist/release
+```
+
+After signing, verify the VSIX is listed in `manifest.json`:
+
+```bash
+python3 -c "
+import json
+d = json.load(open('dist/release/manifest.json'))
+vsix = [a for a in d['artifacts'] if a['name'].endswith('.vsix')]
+for a in vsix:
+    print(a['name'], a['sha256'][:16]+'...')
+"
+# Expected: glassbox-vscode-0.0.1.vsix <first-16-hex-chars>...
+```
+
+See [Release Manifest](./release-manifest.md) for the full manifest format and
+[CI Artifacts](./ci-artifacts.md) for artifact retention policy.
+
+---
+
 ## Related files
 
 | File | Purpose |
@@ -234,6 +378,9 @@ Or debug a transaction directly: glassbox debug <txhash>
 | `vscode-extension/src/extension.ts` | Extension entry point; command registrations |
 | `vscode-extension/src/sourceMap.ts` | Frame → VS Code URI/Position conversion |
 | `vscode-extension/src/traceTreeView.ts` | Trace step tree view data provider |
+| `vscode-extension/package.json` | Extension manifest; controls VSIX filename, version, and activation |
 | `internal/protocolreg/uri.go` | `ParseDebugURI` and `ParseTraceStepURI` parsers |
 | `internal/cmd/protocol.go` | `protocol:handle` dispatch logic |
 | `docs/adr/deeplink-parameters.md` | Deep link parameter semantics ADR |
+| `docs/release-manifest.md` | Signed release manifest format and offline verification |
+| `docs/ci-artifacts.md` | CI artifact names, retention policy, and retrieval commands |

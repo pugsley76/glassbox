@@ -81,6 +81,7 @@ Every entry links to an existing guide; nothing is duplicated here.
 | Strict linting rules | README — Code Quality & Linting |
 | Binary size thresholds | README — Binary Size Tracking |
 | Changelog fragment requirements | [Changelog Fragments](./changelog-fragments.md) |
+| VS Code extension VSIX packaging, metadata review, and release inclusion | [Editor Integration — VSIX packaging artifacts](./editor-integration.md#vsix-packaging-artifacts) |
 
 ---
 
