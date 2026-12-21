@@ -189,6 +189,72 @@ if (location) {
 }
 ```
 
+### Cross-platform path resolution example
+
+`vscode-extension/src/sourceMap.ts` normalizes Unix (Linux/macOS) and Windows
+paths before producing VS Code `SourceLocation` values. All helpers run in
+$O(|p| + |r|)$ time and space (string normalization and prefix matching on the
+path `p` and optional `workspaceRoot` `r`) with no filesystem I/O.
+
+| OS / case | `frame.file` | `workspaceRoot` | `resolveFrameLocation().uri` | `classifyPath()` |
+|---|---|---|---|---|
+| Linux absolute | `/home/dev/project/src/lib.rs` | `/home/dev/project` | `file:///home/dev/project/src/lib.rs` | `user` |
+| macOS absolute | `/Users/dev/project/src/lib.rs` | `/Users/dev/project/` | `file:///Users/dev/project/src/lib.rs` | `user` |
+| Windows absolute | `C:\Users\dev\project\src\lib.rs` | `C:\Users\dev\project` | `file:///C:/Users/dev/project/src/lib.rs` | `user` |
+| Windows relative | `src\util.ts` | `C:\dev\repo` | `file:///C:/dev/repo/src/util.ts` | `user` |
+| Already a URI | `file:///home/dev/contract.rs` | _(omitted)_ | `file:///home/dev/contract.rs` | `user` |
+| Relative, no root | `src/contract.wasm` | _(omitted)_ | `src/contract.wasm` | `generated` |
+| Missing/empty | `""` | `/home/dev/project` | `undefined` | `unknown` |
+
+```typescript
+import {
+  resolveFrameLocation,
+  toWorkspaceRelative,
+  classifyPath,
+  originLabelText,
+} from './sourceMap';
+
+const cases = [
+  { os: 'linux',   file: '/home/dev/project/src/lib.rs',            root: '/home/dev/project' },
+  { os: 'macos',   file: '/Users/dev/project/src/lib.rs',           root: '/Users/dev/project/' },
+  { os: 'windows', file: 'C:\\Users\\dev\\project\\src\\lib.rs',    root: 'C:\\Users\\dev\\project' },
+  { os: 'windows', file: 'src\\util.ts',                            root: 'C:\\dev\\repo' },
+];
+
+for (const c of cases) {
+  const loc = resolveFrameLocation({ file: c.file, line: 10, column: 5 }, c.root);
+  const rel = toWorkspaceRelative(c.file, c.root);
+  const tag = originLabelText(classifyPath(c.file, c.root));
+  console.log({ os: c.os, uri: loc?.uri, line: loc?.line, column: loc?.column, rel, tag });
+}
+```
+
+#### Assumptions and known boundaries
+
+- **Drive-letter URIs**: `toFileUri` converts `C:\foo\bar.rs` to
+  `file:///C:/foo/bar.rs` (triple slash, forward slashes, original drive-letter
+  case preserved) so `C:` is never misinterpreted as a URI scheme.
+- **Special characters**: `toFileUri` does **not** percent-encode spaces, `#`,
+  or `?`, and does not add special handling for UNC paths (`\\server\share\...`).
+  When converting a known native absolute filesystem path directly to a VS Code
+  `Uri` object (rather than via `sourceMap.ts`), prefer `vscode.Uri.file(fsPath)`
+  so VS Code encodes reserved characters and normalizes separators per platform;
+  use `vscode.Uri.parse(uri)` only for already-encoded URI strings.
+- **1-based to 0-based conversion**: `normalizeLine` and `normalizeColumn`
+  default to `inputBase = 1` and clamp `undefined`, `null`, `NaN`, `Infinity`,
+  and negative values to `0` for `vscode.Position`.
+- **Verifying locally** (offline, Node.js 20+, no VS Code runtime or network
+  required after `npm install`):
+
+  ```bash
+  cd vscode-extension
+  npm run test:source-map
+  ```
+
+  Expected result: `node --test out/sourceMap.test.js` runs all unit tests
+  (including Unix, Windows, trailing-slash, relative, generated, and external
+  cases) and exits with status `0`.
+
 ### Generated and external frames
 
 Frames marked `generated: true` (from `target/` build directories) or

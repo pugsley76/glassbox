@@ -99,6 +99,117 @@ anyone verify a release without trusting the build environment.
 | `signature` | Hex Ed25519 signature over the raw bytes of `manifest_hash`. |
 | `public_key` | Hex Ed25519 public key that produced `signature`. |
 
+## Artifact naming conventions
+
+Release filenames are defined by `.github/workflows/release.yml`,
+`cmd/generate-release-manifest/main.go`, `internal/manifest/manifest.go`, and
+`scripts/verify-release.sh`. Both users and automation can identify the target
+OS, CPU architecture, and artifact kind directly from the filename and the
+manifest's `platform` / `kind` fields.
+
+### Naming patterns
+
+| Artifact class | Pattern | `artifacts[].kind` | `artifacts[].platform` |
+|----------------|---------|--------------------|------------------------|
+| Raw binary (Linux/macOS) | `glassbox-<goos>-<goarch>` | `binary` | `<goos>/<goarch>` |
+| Raw binary (Windows) | `glassbox-windows-<goarch>.exe` | `binary` | `windows/<goarch>` |
+| Archive (Linux/macOS) | `glassbox-<goos>-<goarch>.tar.gz` | `archive` | `<goos>/<goarch>` |
+| Archive (Windows) | `glassbox-windows-<goarch>.zip` | `archive` | `windows/<goarch>` |
+| Checksums | `checksums.sha256` | `checksums` | _(empty)_ |
+| Version metadata | `version.txt` | `metadata` | _(empty)_ |
+| SPDX 2.3 SBOM | `glassbox-<version>.spdx.json` | `metadata` | _(empty)_ |
+| Signed manifest | `manifest.json` | _(not listed — self-skipped)_ | — |
+
+`<goos>` and `<goarch>` use standard Go toolchain values (`go env GOOS GOARCH`;
+see `go tool dist list`). `cmd/generate-release-manifest` also recognizes
+`.sbom.json` and `.cdx.json` filenames as SBOM metadata when auto-detecting
+`sbom_ref`. For VS Code extension `.vsix` packaging names (`glassbox-vscode-<version>.vsix`),
+see [Editor Integration — VSIX packaging artifacts](./editor-integration.md#vsix-packaging-artifacts).
+
+### Supported platform and architecture matrix
+
+| `GOOS` | `GOARCH` | Raw binary | Release archive | `platform` field |
+|--------|----------|------------|-----------------|------------------|
+| `linux` | `amd64` | `glassbox-linux-amd64` | `glassbox-linux-amd64.tar.gz` | `linux/amd64` |
+| `linux` | `arm64` | `glassbox-linux-arm64` | `glassbox-linux-arm64.tar.gz` | `linux/arm64` |
+| `darwin` | `amd64` | `glassbox-darwin-amd64` | `glassbox-darwin-amd64.tar.gz` | `darwin/amd64` |
+| `darwin` | `arm64` | `glassbox-darwin-arm64` | `glassbox-darwin-arm64.tar.gz` | `darwin/arm64` |
+| `windows` | `amd64` | `glassbox-windows-amd64.exe` | `glassbox-windows-amd64.zip` | `windows/amd64` |
+
+`windows/arm64` is not currently part of `.github/workflows/release.yml` or
+`platformFromName()` in `cmd/generate-release-manifest/main.go`.
+
+### Platform and kind inference rules
+
+- `platformFromName()` strips the outer extension (and trailing `.tar` for
+  `.tar.gz`), lowercases the remainder, and matches the five `<os>`/`<arch>`
+  pairs above. Unmatched files (such as `checksums.sha256`, `version.txt`, and
+  SBOM files) receive an empty `platform` string (omitted in JSON via
+  `omitempty`).
+- `kindFromName()` assigns `archive` (`.tar.gz`, `.zip`), `checksums`
+  (contains `checksum` or ends with `.sha256`), `metadata` (`.spdx.json`,
+  `.sbom.json`, `.cdx.json`, `.txt`, `.json`), or `binary` (fallback).
+- `detectArtifacts()` skips `manifest.json` and any file ending in
+  `manifest.json` to avoid self-referential hashes.
+- Automation resolving a target artifact performs a single $O(n)$ scan over
+  `artifacts[]` (or builds an $O(n)$ index map keyed by `(platform, kind)` for
+  $O(1)$ repeated lookups).
+
+### Examples
+
+**1. Select a platform archive from `manifest.json` (offline)**
+
+Assumptions: Linux, macOS, or WSL; `python3` available; local `manifest.json`
+present; no network access or credentials required.
+
+```bash
+TARGET_PLATFORM="linux/amd64"
+python3 - "$TARGET_PLATFORM" <<'PY'
+import json, sys
+
+target = sys.argv[1]
+with open("manifest.json", encoding="utf-8") as f:
+    manifest = json.load(f)
+
+matches = [
+    a for a in manifest.get("artifacts", [])
+    if a.get("platform") == target and a.get("kind") == "archive"
+]
+if len(matches) != 1:
+    sys.exit(f"expected 1 archive for {target}, found {len(matches)}")
+art = matches[0]
+print(f"{art['name']} {art['sha256']} {art['size']}")
+PY
+```
+
+Expected output:
+
+```text
+glassbox-linux-amd64.tar.gz <64-hex-chars> 12345678
+```
+
+**2. Cross-compile matching the release naming convention**
+
+Assumptions: Go 1.26+ installed (matching `go.mod`); run from the repository
+root; no network access required once module dependencies are cached;
+`CGO_ENABLED=0` produces static pure-Go binaries matching
+`.github/workflows/release.yml`.
+
+```bash
+# Linux amd64
+GOOS=linux GOARCH=amd64 CGO_ENABLED=0 go build -trimpath \
+  -o dist/release/glassbox-linux-amd64 ./cmd/glassbox
+
+# Windows amd64 (note the .exe suffix)
+GOOS=windows GOARCH=amd64 CGO_ENABLED=0 go build -trimpath \
+  -o dist/release/glassbox-windows-amd64.exe ./cmd/glassbox
+```
+
+Related guides: [Release Provenance](./release-provenance.md),
+[Reproducible Builds](./reproducible-builds.md),
+[CI Artifacts](./ci-artifacts.md), and
+[Navigation Map](./navigation-map.md).
+
 ## How signing works
 
 1. The CI `sign-manifest` job builds `cmd/generate-release-manifest` from

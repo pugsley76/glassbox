@@ -655,6 +655,175 @@ CI runs both checks on every PR via the `ci-gate` job.
 
 ---
 
+## VS Code client JSON examples and safe degradation
+
+The VS Code extension (`vscode-extension/`) consumes structured JSON from the
+local daemon over TCP (`127.0.0.1:8080`) using `vscode-jsonrpc`
+(`vscode-extension/src/glassboxClient.ts`, re-exported by `erstClient.ts`),
+not from CLI stdout. On stream transports, `vscode-jsonrpc` frames each
+JSON-RPC 2.0 message with `Content-Length` headers.
+
+### 1. `GetTrace` success response (JSON-RPC 2.0)
+
+Matches the `Trace` / `TraceStep` interfaces in
+`vscode-extension/src/glassboxClient.ts` and `FAKE_TRACE` in
+`vscode-extension/src/cli-harness.test.ts`:
+
+```json
+{
+  "jsonrpc": "2.0",
+  "id": 1,
+  "result": {
+    "transaction_hash": "5c0a1234567890abcdef1234567890abcdef1234567890abcdef1234567890ab",
+    "start_time": "2026-01-01T00:00:00Z",
+    "states": [
+      {
+        "step": 1,
+        "timestamp": "2026-01-01T00:00:01Z",
+        "operation": "invoke",
+        "contract_id": "CDLZFC3SYJYDZT7K67VZ75HPJVIEUVNIXF47ZG2FB2RMQQAHHAGCN4B2",
+        "function": "transfer",
+        "cpu_delta": 15000,
+        "memory_delta": 2048
+      }
+    ]
+  }
+}
+```
+
+Note that `internal/daemon/server.go` is currently an **HTTP** JSON-RPC 2.0
+server (`POST /rpc`, `application/json`, via `github.com/gorilla/rpc/v2/json2`)
+with separate Go structs (`DebugTransactionResponse`, `GetTraceResponse`),
+whereas `vscode-extension/src/glassboxClient.ts` opens a raw TCP socket with
+`Content-Length`-framed `vscode-jsonrpc` messages. Extension parsers must
+therefore validate response shape defensively and ignore unknown fields.
+
+### 2. JSON-RPC 2.0 error response
+
+Matches the error test case in `vscode-extension/src/cli-harness.test.ts` and
+the JSON-RPC 2.0 specification (standard codes `-32700`, `-32600`, `-32601`,
+`-32602`, `-32603`; implementation-defined server errors `-32099` to `-32000`):
+
+```json
+{
+  "jsonrpc": "2.0",
+  "id": 2,
+  "error": {
+    "code": -32001,
+    "message": "transaction not found"
+  }
+}
+```
+
+By contrast, when querying **Stellar Soroban RPC** (`getTransaction`) directly,
+`NOT_FOUND` and `FAILED` transactions are returned inside a normal `result`
+object (`result.status`), not as a JSON-RPC `error` object. Only malformed
+requests, invalid parameters (such as a bad hex hash or positional params array),
+or server failures return a JSON-RPC `error`.
+
+### 3. Safe parsing and graceful degradation matrix
+
+| Condition | Recommended editor behavior |
+|---|---|
+| Daemon unreachable (`ECONNREFUSED`) | Surface connection hint (`glassbox daemon --port 8080` or CLI `glassbox debug <txhash>`); do not crash activation. |
+| JSON-RPC `error` object | Show `error.message` (branching on numeric `error.code` where known, never message wording). |
+| Non-JSON / truncated payload | Reject the pending request with a descriptive error and leave tree state intact. |
+| `states` missing or not an array | Treat as an empty trace (`[]`) and display a warning message instead of throwing. |
+| Step missing `source_ref` or file unreadable | Open raw step JSON in a read-only side editor (matching `glassbox.openSourceLocation` in `extension.ts`). |
+| Unknown extra fields in trace or step | Silently ignore them (forward-compatibility rule). |
+| Missing `cpu_delta` / `memory_delta` / `function` | Omit those decorative badges (matching `TraceItem` in `traceTreeView.ts`). |
+
+### 4. Defensive TypeScript parser example
+
+Runs in $O(n)$ time over `states` with $O(n)$ space for the normalized array
+(or $O(1)$ extra space if validating step-by-step) and ignores unknown keys:
+
+```typescript
+import type { Trace, TraceStep } from './glassboxClient';
+
+export type ParseResult =
+  | { ok: true; trace: Trace; degraded: boolean }
+  | { ok: false; code: number | 'MALFORMED' | 'INVALID_SHAPE'; message: string };
+
+export function parseJsonRpcTrace(raw: unknown): ParseResult {
+  if (typeof raw !== 'object' || raw === null) {
+    return { ok: false, code: 'MALFORMED', message: 'response is not a JSON object' };
+  }
+
+  const msg = raw as Record<string, unknown>;
+  if (typeof msg.error === 'object' && msg.error !== null) {
+    const err = msg.error as Record<string, unknown>;
+    return {
+      ok: false,
+      code: typeof err.code === 'number' ? err.code : 'MALFORMED',
+      message: typeof err.message === 'string' ? err.message : 'unknown RPC error',
+    };
+  }
+
+  const result = msg.result as Record<string, unknown> | undefined;
+  if (!result || typeof result !== 'object') {
+    return { ok: false, code: 'INVALID_SHAPE', message: 'missing result object' };
+  }
+
+  const rawStates = Array.isArray(result.states) ? result.states : null;
+  let degraded = rawStates === null;
+  const states: TraceStep[] = [];
+
+  if (rawStates) {
+    for (const entry of rawStates) {
+      if (typeof entry !== 'object' || entry === null) {
+        degraded = true;
+        continue;
+      }
+      const s = entry as Record<string, unknown>;
+      if (typeof s.step !== 'number' || typeof s.operation !== 'string') {
+        degraded = true;
+        continue;
+      }
+      states.push({
+        step: s.step,
+        timestamp: typeof s.timestamp === 'string' ? s.timestamp : '',
+        operation: s.operation,
+        ...(typeof s.contract_id === 'string' ? { contract_id: s.contract_id } : {}),
+        ...(typeof s.function === 'string' ? { function: s.function } : {}),
+        ...(typeof s.error === 'string' ? { error: s.error } : {}),
+        ...(typeof s.cpu_delta === 'number' ? { cpu_delta: s.cpu_delta } : {}),
+        ...(typeof s.memory_delta === 'number' ? { memory_delta: s.memory_delta } : {}),
+      });
+    }
+  }
+
+  return {
+    ok: true,
+    degraded,
+    trace: {
+      transaction_hash: typeof result.transaction_hash === 'string' ? result.transaction_hash : '',
+      start_time: typeof result.start_time === 'string' ? result.start_time : '',
+      states,
+    },
+  };
+}
+```
+
+### 5. Local verification commands
+
+Assumptions: offline execution; no running Glassbox daemon or Stellar
+credentials required.
+
+```bash
+# VS Code extension JSON-RPC harness and trace-export unit tests (Node.js 20+)
+cd vscode-extension
+npm run test:cli-harness
+npm run test:unit
+
+# Go CLI JSON envelope tests (Go 1.26, run from repo root)
+go test ./internal/clioutput/...
+```
+
+Expected result: all commands exit with status `0`.
+
+---
+
 ## Related documents
 
 | Document | Content |
