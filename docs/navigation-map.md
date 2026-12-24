@@ -126,6 +126,7 @@ Every entry links to an existing guide; nothing is duplicated here.
 | Event ordering guarantees | [Event Ordering Contract](./event-ordering-contract.md) |
 | Token flow display (XLM and Soroban assets) | [Debug command reference](./debug-command.md) |
 | Export the trace to a file | [Trace Export Validation](./trace-export-validation.md) |
+| Export, validate, and reopen a trace from VS Code | [Trace Export Validation — VS Code walkthrough](./trace-export-validation.md#vs-code-trace-export-walkthrough) |
 | Compare traces across networks | [Trace Comparison Guide](./trace-comparison-guide.md) |
 | Incremental viewer state persistence | [Incremental Trace Refresh](./incremental-trace-refresh.md) |
 

@@ -308,6 +308,126 @@ fi
 
 ---
 
+## VS Code trace export walkthrough
+
+The Glassbox VS Code extension (`glassbox-vscode`) exports a loaded trace tree
+as two files in one save action: a standalone `.html` file and a `.json` file
+with the same base name. The CLI export paths and the extension export are
+separate artifacts — choose based on what you need to do next.
+
+**Assumptions for this walkthrough:**
+
+- VS Code 1.90 or later, with the extension built and loaded (or installed from
+  the `.vsix`). See [Editor Integration](./editor-integration.md).
+- A Glassbox trace is loaded in the **Traces** view. The extension connects to
+  the local daemon at `127.0.0.1:8080` by default.
+- The validation examples need Node.js 20+ on `PATH` and a POSIX shell (Linux,
+  macOS, or WSL/Git Bash on Windows). Opening the exported HTML needs a desktop
+  browser.
+- No network access or credentials are needed to validate or reopen an already
+  exported file.
+
+### 1. Choose the artifact
+
+| If you need to ... | Export from | Artifact |
+| --- | --- | --- |
+| Browse and share an interactive tree | VS Code: **GLASSBOX: Export Trace Tree (JSON/HTML)** | `<name>.html` + `<name>.json` (`TraceTreeExport`) |
+| Inspect the exported tree as data | VS Code, same command | `<name>.json` (`TraceTreeExport`) |
+| Reload the trace into `glassbox trace` | CLI: `glassbox trace --export ... --format json` or `glassbox trace --output-json ...` | JSON envelope loadable by `LoadExecutionTrace` |
+| Validate a trace before export | CLI: `glassbox trace --dry-run --export ...` | No file written; validation result on stdout |
+
+Format trade-offs for HTML, JSON, Markdown, and Text are in
+[Choose the Right Format](#2-choose-the-right-format) above. The VS Code
+extension always writes the HTML + JSON pair; it has no format selector.
+
+### 2. Export from VS Code
+
+1. Open the Command Palette (`Ctrl+Shift+P` on Linux/Windows, `Cmd+Shift+P` on
+   macOS) and run **GLASSBOX: Trigger Debug**. Enter the transaction hash and
+   wait for `Trace loaded for <hash>`.
+2. Optional: run **GLASSBOX: Set Trace Search Query** to record a search query
+   and matching node IDs in the export.
+3. Run **GLASSBOX: Export Trace Tree (JSON/HTML)**, or focus the **Traces** view
+   and press `e`.
+4. Pick a save path. The dialog defaults to
+   `<workspace-root>/<tx-hash>-trace-tree.html`. The extension writes the HTML
+   at that path and the JSON beside it with the `.html` extension replaced by
+   `.json`.
+5. Confirm the notification that lists both written paths.
+
+If no trace is loaded, the command stops with `Load a trace first, then
+export.` and writes nothing.
+
+### 3. Validate the exported files
+
+The extension JSON follows the `TraceTreeExport` schema (`version`,
+`exportedAt`, `transactionHash`, `searchQuery`, `totalMatches`,
+`matchedNodeIds`, `tree`) — see
+[Editor Integration — Export Trace Tree](./editor-integration.md#glassbox-export-trace-tree-jsonhtml).
+
+```sh
+# Assumes Node.js 20+ on PATH and files exported to ./traces/.
+# Works on Linux, macOS, and Windows with Node.js installed.
+node -e "const p=JSON.parse(require('fs').readFileSync('./traces/tx-trace-tree.json','utf8')); if (!p.version || !p.transactionHash || !Array.isArray(p.tree)) process.exit(1); console.log({version:p.version, steps:p.tree.length, matches:p.totalMatches});"
+
+# Confirm the HTML is self-contained and carries the embedded payload.
+node -e "const h=require('fs').readFileSync('./traces/tx-trace-tree.html','utf8'); if (!h.includes('<!doctype html>') || !h.includes('id=\"payload\"')) process.exit(1); console.log('HTML export OK');"
+```
+
+For a trace you plan to reload or archive, export from the CLI and validate
+the parameters first (offline; assumes a local `glassbox` binary and an
+execution trace file such as `execution.json`):
+
+```sh
+# Validation only: checks trace data and export parameters, writes nothing.
+glassbox trace --dry-run --export ./artifacts/trace.json --format json execution.json
+
+# Write the reloadable JSON envelope.
+glassbox trace --export ./artifacts/trace.json --format json execution.json
+
+# Print a non-interactive summary of the exported file.
+glassbox trace --print ./artifacts/trace.json
+```
+
+### 4. Reopen the export
+
+- **VS Code HTML** — open the `.html` file in any browser. It loads no
+external resources and embeds the full JSON payload in `<pre id="payload">`.
+Linux: `xdg-open ./traces/tx-trace-tree.html`; macOS:
+`open ./traces/tx-trace-tree.html`; Windows:
+`start traces\tx-trace-tree.html`.
+- **VS Code JSON** — open the `.json` file in VS Code or any JSON viewer. This
+is a `TraceTreeExport` document, not an `ExecutionTrace`. It is not accepted
+by `glassbox trace <file>`.
+- **CLI JSON** — reload the trace written by
+`glassbox trace --export ... --format json` or `glassbox trace --output-json ...`
+with `glassbox trace ./artifacts/trace.json`. Use
+`glassbox trace --print ./artifacts/trace.json` for non-interactive output.
+HTML, Markdown, and Text exports cannot be loaded back.
+
+### 5. What `--verify-export` needs
+
+`glassbox trace --verify-export <file>` checks a companion `<file>.meta.json`
+written by `ExportWithResilience` with `EnableMetadata` enabled (the default in
+`trace.DefaultRecoveryOptions()`). The current CLI export paths
+(`glassbox trace --export`, `glassbox trace --output-json`, and
+`glassbox debug --trace-output`) and the VS Code exporter do not write that
+companion file. Running `--verify-export` on them reports:
+
+```
+export integrity check failed for "./artifacts/trace.json":
+  metadata file not found: ./artifacts/trace.json.meta.json
+  This export was not created with metadata enabled
+  File can still be used but integrity cannot be verified
+  Fix: re-export the trace with 'glassbox trace --export <file> --format <fmt> <trace>'
+```
+
+Use the checks above (dry-run before export, `--print` or `glassbox trace`
+reload after export, and the Node.js checks for VS Code files) unless your
+artifact came from `ExportWithResilience` with metadata enabled.
+
+---
+
 ## Troubleshooting
 
 ### "Trace contains no steps"
@@ -493,6 +613,13 @@ Verifies the integrity of an existing trace export file and exits. No trace
 file argument is required — the command only reads the export artifact and its
 companion `.meta.json` file.
 
+> **Companion metadata:** the `.meta.json` file is written by
+> `ExportWithResilience` with `EnableMetadata` enabled
+> (`trace.DefaultRecoveryOptions()`). The current `glassbox trace --export`
+> and `glassbox debug --trace-output` paths do not write it, so
+> `--verify-export` on a plain CLI export fails with `metadata file not found`.
+> See [VS Code trace export walkthrough](#vs-code-trace-export-walkthrough).
+
 ```sh
 glassbox trace --verify-export ./artifacts/trace.json
 ```
@@ -506,7 +633,7 @@ glassbox trace --verify-export ./artifacts/trace.json
 5. Step count in the trace file matches the count recorded in metadata (JSON format only)
 6. File extension matches the declared format
 
-**Success output:**
+**Success output (when the companion metadata matches):**
 
 ```
 ✓ Export integrity verified: ./artifacts/trace.json
@@ -531,7 +658,7 @@ export integrity check failed for "trace.json":
 ```
 
 `--verify-export` exits with a non-zero code on any failure, making it suitable
-for CI gates:
+for CI gates on artifacts that have companion metadata:
 
 ```sh
 glassbox trace --verify-export ./artifacts/trace.json && echo "artifact OK"
@@ -1082,6 +1209,7 @@ is left intact if the new write fails. When `BackupExisting` is enabled a
 ## See Also
 
 - [Debug Command Reference](./debug-command.md)
+- [Editor Integration](./editor-integration.md)
 - [Trace Export Annotations](./trace-export-annotations.md)
 - [Trace Profiling and Performance](./trace-profiling.md)
 - [Event Schemas](./event-schemas.md)
