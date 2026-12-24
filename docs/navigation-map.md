@@ -22,6 +22,7 @@ Every entry links to an existing guide; nothing is duplicated here.
 | Map failures to Rust source lines | [Source Mapping](./source-mapping.md) |
 | Fix a source-discovery error | [Source Mapping Troubleshooting](./source-mapping-troubleshooting.md) |
 | View CPU / memory flamegraph | [Trace Profiling](./trace-profiling.md) |
+| Show failures as inline editor annotations (LSP) | [LSP diagnostics](./lsp-diagnostics.md) |
 
 ---
 

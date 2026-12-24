@@ -56,6 +56,7 @@ defer client.Close()
 ```
 
 `lsp.PublishAndClose` is the whole connect-publish-disconnect cycle in one call.
+The package is a library API; the current CLI does not expose an LSP flag.
 
 ## Failure is always non-fatal
 
@@ -82,9 +83,46 @@ rather than emitting an out-of-range position.
 When the simulation carries no source location, the first mapped location from
 the source map is used instead.
 
-## Clearing
+## Refresh behavior
 
-`Client.ClearDiagnostics` publishes an empty diagnostic list per URI, which is
-how you tell the editor to drop annotations from a previous run. Publishing a
-fresh set does not clear stale ones on files that are no longer reported, so a
-long-lived session should clear the previous URIs first.
+`DiagnosticsPublisher` keeps no cache, timer or file watcher. `Publish`
+translates one simulation outcome and sends it during the call, so editor
+state changes only on these events:
+
+| Event | What Glassbox sends | Effect in the editor |
+| ----- | ------------------- | -------------------- |
+| `Publish` finds a trap, resource warning or host-function hint | One `textDocument/publishDiagnostics` per URI in the map | Annotations appear, or replace the previous annotations for that URI |
+| `Publish` sees a clean run (no findings) | Nothing: the map is empty and `Publish` returns `nil` | Earlier annotations stay where they are |
+| A later run reports the same file | Notification for that URI | Annotations for that URI are replaced by the new set |
+| A later run does not report a file from an earlier run | Nothing for that URI | The old annotations stay and become stale |
+| `Client.ClearDiagnostics(ctx, uris)` | Empty diagnostic list for each URI | Annotations on those URIs are removed |
+| No editor is listening, or the connection is closed | Nothing; `Publish` returns `ErrNoClient`, `ClearDiagnostics` returns `ErrNotConnected` | No change |
+
+`PublishAndClose` opens and closes one connection per call. It never sees the
+URIs from an earlier process, so it cannot clear them. A long-lived client must
+keep the URIs from the previous run and clear them before publishing the next
+set:
+
+```go
+// Assumes previousURIs holds the map keys from the previous
+// DiagnosticsFromSimulation call, and client is already connected.
+byURI := lsp.DiagnosticsFromSimulation(resp, mappings, findings, opts)
+
+if err := client.ClearDiagnostics(ctx, previousURIs); err != nil && !errors.Is(err, lsp.ErrNotConnected) {
+    // Surface as a warning; do not fail the run.
+}
+if err := client.PublishDiagnostics(ctx, byURI); err != nil {
+    // Surface as a warning; do not fail the run.
+}
+```
+
+`ClearDiagnostics` sends an empty diagnostic list per URI, which is how you
+tell the editor to drop annotations from a previous run. Publishing a fresh set
+does not clear stale ones on files that are no longer reported, so clear the
+previous URIs first. A clean run sends nothing, so it does not clear earlier
+annotations either.
+
+## See also
+
+- [VS Code extension — Editor Integration](./editor-integration.md)
+- [Trace Export Validation](./trace-export-validation.md)
